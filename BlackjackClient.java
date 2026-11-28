@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class BlackjackClient {
     /** Address of the server (same machine). */
     private static final String HOST = "localhost";
-    /** TCP port of the server (2xxx, xxx = last three digits of the student ID). */
-    private static final int PORT = 2244;
+    /** TCP port of the server */
+    private static final int PORT = 8014;
 
     /**
      * Main loop: prompt, read a command, send it, display the response.

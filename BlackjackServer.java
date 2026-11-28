@@ -17,7 +17,7 @@ public class BlackjackServer {
      * @param args unused (the program is launched without argument)
      */
     public static void main(String[] args) {
-        int port = 2244; // 2xxx, where xxx = last three digits of the student ID
+        int port = 8014; // 2xxx, where xxx = last three digits of the student ID
         int i = 0; // sequence number given to each client (used in log messages)
         try (ServerSocket ss = new ServerSocket(port)) {
             System.out.println("Server listening on port " + port);
