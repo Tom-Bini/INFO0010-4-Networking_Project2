@@ -17,18 +17,37 @@ public class BlackjackServer {
      * @param args unused (the program is launched without argument)
      */
     public static void main(String[] args) {
-        int port = 8014; // 2xxx, where xxx = last three digits of the student ID
-        int i = 0; // sequence number given to each client (used in log messages)
-        try (ServerSocket ss = new ServerSocket(port)) {
-            System.out.println("Server listening on port " + port);
-            while (true) {
-                Socket s = ss.accept(); // blocks until a client connects
-                new GameSession(s, i).start(); // one thread per connection
-                System.out.println("The client " + i + " join the server");
-                i++;
+
+        if (args.length != 1 || args[0] == null) {
+            System.out.println("1 non-null argument should be provided");
+            return;
+        }
+
+        try {
+
+            int maxThreads = Integer.parseInt(args[0]);
+
+            if (maxThreads <= 0) {
+                return;
             }
-        } catch (IOException e) {
-            System.err.println("Error : " + e);
+
+            int port = 8014; // 2xxx, where xxx = last three digits of the student ID
+            int i = 0; // sequence number given to each client (used in log messages)
+            try (ServerSocket ss = new ServerSocket(port)) {
+                System.out.println("Server listening on port " + port);
+                while (true) {
+                    Socket s = ss.accept(); // blocks until a client connects
+                    new GameSession(s, i).start(); // one thread per connection
+                    System.out.println("The client " + i + " join the server");
+                    i++;
+                }
+            } catch (IOException e) {
+                System.err.println("Error : " + e);
+            }
+
+        } catch (NumberFormatException e) {
+            System.out.println("Please enter an integer argument");
+            return;
         }
     }
 }
