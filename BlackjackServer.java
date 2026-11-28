@@ -1,5 +1,7 @@
 import java.io.*;
 import java.net.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * BlackjackServer - entry point of the server ("java BlackjackServer").
@@ -31,12 +33,15 @@ public class BlackjackServer {
                 return;
             }
 
+            ExecutorService pool = Executors.newFixedThreadPool(maxThreads);
+
             int port = 8014; // 2xxx, where xxx = last three digits of the student ID
             int i = 0; // sequence number given to each client (used in log messages)
             try (ServerSocket ss = new ServerSocket(port)) {
                 System.out.println("Server listening on port " + port);
                 while (true) {
                     Socket s = ss.accept(); // blocks until a client connects
+                    pool.execute(new ConnexionHandler());
                     new GameSession(s, i).start(); // one thread per connection
                     System.out.println("The client " + i + " join the server");
                     i++;

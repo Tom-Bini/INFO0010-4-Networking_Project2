@@ -1,3 +1,3 @@
-public class ConnexionHandler {
+public class ConnexionHandler implements Runnable{
     
 }
