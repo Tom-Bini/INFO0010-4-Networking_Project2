@@ -2,39 +2,72 @@ import java.io.*;
 
 public class HttpRequest {
 
-    InputStream input_stream;
-    ByteArrayOutputStream byte_array;
-    
-    HttpRequest(InputStream in) {
-        this.input_stream = in;
-        this.byte_array = new ByteArrayOutputStream();
+    public static class BlackjackServerException extends Exception {
+        final private int error;
+        public BlackjackServerException(String message, int errorCode) {
+            super(message);
+            this.error = errorCode;
+        }
+
+        public int getErrorCode() {
+            return this.error;
+        }
     }
 
-    String readLine() throws IOException{
-        boolean last_was_cr = false;
+    private static final int LENGTH_LIMIT = 8192;
 
-        while (true) {
-            int temp = input_stream.read();
+    private final InputStream inputStream;
+    
+    HttpRequest(InputStream in) {
+        this.inputStream = in;
+    }
+
+    public String readLine() throws IOException, EOFException, BlackjackServerException{
+        boolean lastWasCR = false;
+        ByteArrayOutputStream byteArray = new ByteArrayOutputStream();
+
+        for (int i = 0; i < LENGTH_LIMIT; i++) {
+            int temp = inputStream.read();
 
             if (temp == -1) {
-                throw new EOFException("Read of the input_stream unexpectedly avorted");
+                throw new EOFException("Read of the inputStream unexpectedly aborted");
             }
 
             byte b = (byte) temp;
 
-            byte_array.write((int) b);
+            byteArray.write((int) b);
 
-            if (last_was_cr == true) {
+            if (lastWasCR) {
                 if (b == (byte) '\n') {
-                    return byte_array.toString("US-ASCII");
+                    String line = byteArray.toString("US-ASCII");
+                    line = line.substring(0, line.length() - 2);
+                    return line;
                 } else {
-                    last_was_cr = false;
+                    lastWasCR = false;
                 }
             }
 
             if (b == (byte) '\r') {
-                last_was_cr = true;
+                lastWasCR = true;
             }
+        }
+        throw new BlackjackServerException("Line length exceeds " + LENGTH_LIMIT + " bytes", 400);
+    }
+
+    public static void main(String[] args) {
+        try {
+            HttpRequest r = new HttpRequest(new ByteArrayInputStream(
+                    "GET\r\nHost: x\r\n\r\n".getBytes()));
+            System.out.println("[" + r.readLine() + "]");
+            System.out.println("[" + r.readLine() + "]");
+            System.out.println("[" + r.readLine() + "]");
+            r.readLine();
+        } catch (EOFException e) {
+            System.out.println("EOFExceptio: " + e);
+        } catch (IOException e) {
+            System.out.println("IOExceptio: " + e);
+        } catch (BlackjackServerException e) {
+            System.out.println("BlackjackServerException: " + e);
         }
     }
 }
