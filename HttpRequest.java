@@ -19,22 +19,22 @@ public class HttpRequest {
     private static final String PROTOCOL_VERSION_REGEX = "HTTP/\\d+\\.\\d+";
 
     private final InputStream inputStream;
-    private final String requestLine;
     private String methodName;
     private String url;
+    private String queryString;
     private String httpVersion;
 
     
     HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
         this.inputStream = in;
 
-        this.requestLine = this.readLine();
+        String requestLine = this.readLine();
 
         readRequestLine(requestLine);
 
     }
 
-    public String readLine() throws IOException, EOFException, BlackjackServerException {
+    private String readLine() throws IOException, EOFException, BlackjackServerException {
         boolean lastWasCR = false;
         ByteArrayOutputStream byteArray = new ByteArrayOutputStream();
 
@@ -66,7 +66,7 @@ public class HttpRequest {
         throw new BlackjackServerException("Line length exceeds " + LENGTH_LIMIT + " bytes", 400);
     }
 
-    public void readRequestLine(String requestLine) throws BlackjackServerException {
+    private void readRequestLine(String requestLine) throws BlackjackServerException {
 
         String[] requestLineParts = requestLine.split(" ");
 
@@ -80,8 +80,8 @@ public class HttpRequest {
             }
         }
 
-        this.methodName = requestLineParts[0];
-        this.url = requestLineParts[1];
+        methodName = requestLineParts[0];
+        url = requestLineParts[1];
 
         if (!url.startsWith("/")) {
             throwError400(requestLine);
@@ -93,10 +93,19 @@ public class HttpRequest {
 
         String[] protocolInfos = requestLineParts[2].split("/");
 
-        this.httpVersion = protocolInfos[1];
+        httpVersion = protocolInfos[1];
 
         if (!httpVersion.equals("1.1")) {
             throw new BlackjackServerException("HTTP Version not supported : " + this.httpVersion, 505);
+        }
+
+        int indexOfQuery = url.indexOf("?");
+
+        if (indexOfQuery == -1) {
+            queryString = "";
+        } else {
+            queryString = url.substring(indexOfQuery + 1);
+            url = url.substring(0, indexOfQuery);
         }
     }
 
@@ -128,6 +137,18 @@ public class HttpRequest {
 
         System.out.println(result + " \"" + requestLine + "\" attendu "
             + expectedCode + ", obtenu " + currentCode);
+    }
+
+    public String methodName() {
+        return this.methodName;
+    }
+
+    public String getUrl() {
+        return this.url;
+    }
+
+    public String getQueryString() {
+        return this.queryString;
     }
 
     public static void main(String[] args) {
