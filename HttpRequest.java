@@ -23,14 +23,32 @@ public class HttpRequest {
     private String url;
     private String queryString;
     private String httpVersion;
+    private Map<String, String> headerOptions;
 
     
     HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
         this.inputStream = in;
+        this.headerOptions = new HashMap<>();
 
         String requestLine = this.readLine();
 
         readRequestLine(requestLine);
+
+        String headerLine;
+
+        while (true) {
+            headerLine = this.readLine();
+            readHeaderLine(headerLine);
+
+            if (headerLine.equals("")) {
+                break;
+            }
+            
+        }
+
+        if (headerOptions.containsKey("HOST")) {
+            throwError400("Host header absent");
+        }
 
     }
 
@@ -107,6 +125,19 @@ public class HttpRequest {
             queryString = url.substring(indexOfQuery + 1);
             url = url.substring(0, indexOfQuery);
         }
+    }
+
+    private void readHeaderLine(String headerLine) throws BlackjackServerException {
+        int index = headerLine.indexOf(":");
+
+        String headerOptionName = headerLine.substring(0, index).toUpperCase();
+        String headerOptionValue = headerLine.substring(index + 1);
+
+        if (headerOptionName.endsWith(" ")) {
+            throwError400(headerOptionValue);
+        }
+
+        headerOptions.put(headerOptionName, headerOptionValue.trim());
     }
 
     private static void throwError400(String msg) throws BlackjackServerException {
