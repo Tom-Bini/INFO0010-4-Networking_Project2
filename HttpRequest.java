@@ -17,7 +17,9 @@ public class HttpRequest {
 
     private static final int LENGTH_LIMIT = 8192;
     private static final int MAX_HEADER_FIELDS = 256;
+    private static final int MAX_BODY_LENGTH = 1024;
     private static final String PROTOCOL_VERSION_REGEX = "HTTP/\\d+\\.\\d+";
+    private static final String CONTENT_LENGTH_REGEX = "[0-9]{1,9}";
 
     private final InputStream inputStream;
     private String methodName;
@@ -25,6 +27,7 @@ public class HttpRequest {
     private String queryString;
     private String httpVersion;
     private Map<String, String> headerOptions;
+    private byte[] body;
 
     
     HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
@@ -58,6 +61,8 @@ public class HttpRequest {
         if (!headerOptions.containsKey("HOST")) {
             throwError400("Host header absent");
         }
+
+        readBody(in);
 
     }
 
@@ -157,6 +162,57 @@ public class HttpRequest {
         }
     }
 
+    private void readBody(InputStream in) throws BlackjackServerException, IOException {
+        switch (methodName) {
+            case "GET":
+                if (!headerOptions.containsKey("CONTENT-LENGTH")) {
+                    body = new byte[0];
+                } else {
+                    throwError400("GET method contains content-length field");
+                }
+                break;
+
+            case "POST":
+                if (headerOptions.containsKey("CONTENT-LENGTH")) {
+                    if (headerOptions.get("CONTENT-LENGTH").equals("0")) {
+                        body = new byte[0];
+                    } else {
+                        int bodyLength;
+                        String rawBodyLengthValue = headerOptions.get("CONTENT-LENGTH");
+
+                        if (!rawBodyLengthValue.matches(CONTENT_LENGTH_REGEX)) {
+                            throwError400(rawBodyLengthValue);
+                        }
+
+                        bodyLength = Integer.parseInt(headerOptions.get("CONTENT-LENGTH"));
+
+                        if (bodyLength > MAX_BODY_LENGTH) {
+                            throwError400("Content-Length value exceeds " + MAX_BODY_LENGTH + " : " + bodyLength);
+                        }
+
+                        body = new byte[bodyLength];
+
+                        for (int b = 0; b < bodyLength;) {
+                            int bytesReceived = in.read(body, b, bodyLength - b);
+
+                            if (bytesReceived == -1) {
+                                throw new EOFException();
+                            }
+
+                            b += bytesReceived;
+                        }
+
+                    }
+                } else {
+                    throw new BlackjackServerException("POST method without Content-Length", 411);
+                }
+                break;
+        
+            default:
+                break;
+        }
+    }
+
     private static void throwError400(String msg) throws BlackjackServerException {
         throw new BlackjackServerException(msg, 400);
     }
@@ -167,6 +223,20 @@ public class HttpRequest {
 
     private static void test(String requestLine, String headers, int expectedCode) {
         testRaw(requestLine + "\r\n" + headers + "\r\n", expectedCode);
+    }
+
+    private static void testBody(String raw, String expectedBody, int expectedLeft) {
+        String result;
+        try {
+            ByteArrayInputStream in = new ByteArrayInputStream(raw.getBytes());
+            HttpRequest q = new HttpRequest(in);
+            String got = new String(q.getBody());
+            boolean ok = got.equals(expectedBody) && in.available() == expectedLeft;
+            result = (ok ? "OK   " : "ECHEC") + " body=[" + got + "] restant=" + in.available();
+        } catch (Exception e) {
+            result = "ECHEC " + e;
+        }
+        System.out.println(result + "   <- attendu [" + expectedBody + "] restant " + expectedLeft);
     }
 
     private static void testRaw(String raw, int expectedCode) {
@@ -204,6 +274,10 @@ public class HttpRequest {
         return this.headerOptions.get(optionName.toUpperCase(Locale.ROOT));
     }
 
+    public byte[] getBody() {
+        return this.body;
+    }
+
     public static void main(String[] args) {
         // --- request line (Host ajouté automatiquement) ---
         test("GET /play.html HTTP/1.1", 0);
@@ -235,5 +309,27 @@ public class HttpRequest {
         testRaw("", -1);                                     // rien reçu
         testRaw("GET / HTTP/1.1\r\nHost: x\r\n", -1);        // pas de ligne vide finale
         testRaw("GET / HTT", -1);                            // request line coupée
+
+        // --- body ---
+        String P = "POST /play.html HTTP/1.1\r\nHost: x\r\n";
+        testRaw(P + "Content-Length: 5\r\n\r\nhello", 0);
+        testRaw(P + "Content-Length: 0\r\n\r\n", 0);
+        testRaw(P + "\r\n", 411);                                    // POST sans Content-Length
+        testRaw(P + "Content-Length: 5\r\n\r\nhi", -1);              // flux coupé
+        testRaw(P + "Content-Length: abc\r\n\r\n", 400);
+        testRaw(P + "Content-Length: -1\r\n\r\n", 400);
+        testRaw(P + "Content-Length: +5\r\n\r\nhello", 400);
+        testRaw(P + "Content-Length: 5 5\r\n\r\nhello", 400);
+        testRaw(P + "Content-Length: \r\n\r\n", 400);                // valeur vide
+        testRaw(P + "Content-Length: 99999999999\r\n\r\n", 400);     // dépasse un int
+        testRaw(P + "Content-Length: 1024\r\n\r\n" + "a".repeat(1024), 0);   // pile à la limite
+        testRaw(P + "Content-Length: 1025\r\n\r\n" + "a".repeat(1025), 400); // juste au-dessus
+        testRaw("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello", 400);
+
+        testBody(P + "Content-Length: 5\r\n\r\nhello", "hello", 0);
+        testBody(P + "Content-Length: 0\r\n\r\n", "", 0);
+        testBody(P + "Content-Length: 5\r\n\r\nhelloEXTRA", "hello", 5);  // octets en trop non lus
+        testBody("GET / HTTP/1.1\r\nHost: x\r\n\r\n", "", 0);
+        testBody(P + "Content-Length: 4\r\n\r\nname", "name", 0);
     }
 }
