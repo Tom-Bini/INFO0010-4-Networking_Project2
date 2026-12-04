@@ -158,7 +158,7 @@ public class HttpRequest {
     }
 
     private static void throwError400(String msg) throws BlackjackServerException {
-        throw new BlackjackServerException("Request line not well formated : " + msg, 400);
+        throw new BlackjackServerException(msg, 400);
     }
 
     private static void test(String requestLine, int expectedCode) {
@@ -188,7 +188,7 @@ public class HttpRequest {
             + expectedCode + ", obtenu " + currentCode);
     }
 
-    public String methodName() {
+    public String getMethodName() {
         return this.methodName;
     }
 
