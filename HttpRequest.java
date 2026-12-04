@@ -16,6 +16,7 @@ public class HttpRequest {
     }
 
     private static final int LENGTH_LIMIT = 8192;
+    private static final int MAX_HEADER_FIELDS = 256;
     private static final String PROTOCOL_VERSION_REGEX = "HTTP/\\d+\\.\\d+";
 
     private final InputStream inputStream;
@@ -36,17 +37,25 @@ public class HttpRequest {
 
         String headerLine;
 
-        while (true) {
+        int i = 0;
+
+        for (; i <= MAX_HEADER_FIELDS; i++) {
+
             headerLine = this.readLine();
-            readHeaderLine(headerLine);
 
             if (headerLine.equals("")) {
                 break;
             }
             
+            readHeaderLine(headerLine);
+            
         }
 
-        if (headerOptions.containsKey("HOST")) {
+        if (i == MAX_HEADER_FIELDS + 1) {
+            throwError400("Header number exceeds " + MAX_HEADER_FIELDS);
+        }
+
+        if (!headerOptions.containsKey("HOST")) {
             throwError400("Host header absent");
         }
 
@@ -130,14 +139,22 @@ public class HttpRequest {
     private void readHeaderLine(String headerLine) throws BlackjackServerException {
         int index = headerLine.indexOf(":");
 
-        String headerOptionName = headerLine.substring(0, index).toUpperCase();
+        if (index <= 0) {
+            throwError400(headerLine);
+        }
+
+        String headerOptionName = headerLine.substring(0, index).toUpperCase(Locale.ROOT);
         String headerOptionValue = headerLine.substring(index + 1);
 
         if (headerOptionName.endsWith(" ")) {
             throwError400(headerOptionValue);
         }
 
-        headerOptions.put(headerOptionName, headerOptionValue.trim());
+        String oldValue = headerOptions.put(headerOptionName, headerOptionValue.trim());
+
+        if (oldValue != null && headerOptionName.equals("CONTENT-LENGTH")) {
+            throwError400("2 Content-Length fields in headers");
+        }
     }
 
     private static void throwError400(String msg) throws BlackjackServerException {
@@ -145,13 +162,18 @@ public class HttpRequest {
     }
 
     private static void test(String requestLine, int expectedCode) {
+        test(requestLine, "Host: localhost\r\n", expectedCode);
+    }
+
+    private static void test(String requestLine, String headers, int expectedCode) {
+        testRaw(requestLine + "\r\n" + headers + "\r\n", expectedCode);
+    }
+
+    private static void testRaw(String raw, int expectedCode) {
         int currentCode = 0;
 
         try {
-            
-            byte[] bytes = (requestLine + "\r\n\r\n").getBytes();
-            new HttpRequest(new ByteArrayInputStream(bytes));
-
+            new HttpRequest(new ByteArrayInputStream(raw.getBytes()));
         } catch (BlackjackServerException e) {
             currentCode = e.getErrorCode();
         } catch (IOException e) {
@@ -160,13 +182,9 @@ public class HttpRequest {
             currentCode = -2;
         }
 
-        String result = "OK";
-
-        if (currentCode != expectedCode) {
-            result = "ECHEC";
-        }
-
-        System.out.println(result + " \"" + requestLine + "\" attendu "
+        String result = (currentCode == expectedCode) ? "OK   " : "ECHEC";
+        String shown = raw.replace("\r", "\\r").replace("\n", "\\n");
+        System.out.println(result + " \"" + shown + "\" attendu "
             + expectedCode + ", obtenu " + currentCode);
     }
 
@@ -182,7 +200,12 @@ public class HttpRequest {
         return this.queryString;
     }
 
+    public String getHeaderOptionValue(String optionName) {
+        return this.headerOptions.get(optionName.toUpperCase(Locale.ROOT));
+    }
+
     public static void main(String[] args) {
+        // --- request line (Host ajouté automatiquement) ---
         test("GET /play.html HTTP/1.1", 0);
         test("GET /play.html HTTP/1.0", 505);
         test("GET /play.html", 400);
@@ -194,5 +217,23 @@ public class HttpRequest {
         test("GET  HTTP/1.1", 400);
         test(" /a HTTP/1.1", 400);
         test("GET play.html HTTP/1.1", 400);
+
+        // --- headers ---
+        String r = "GET / HTTP/1.1";
+        test(r, "Host: x\r\n", 0);
+        test(r, "host:x\r\n", 0);
+        test(r, "Host:   x   \r\n", 0);
+        test(r, "Host: localhost:8014\r\n", 0);
+        test(r, "Host: x\r\nX-Vide:\r\n", 0);
+        test(r, "", 400);                                    // Host absent
+        test(r, "Host: x\r\npas de deux points\r\n", 400);
+        test(r, "Host: x\r\n: valeur\r\n", 400);
+        test(r, "Host : x\r\n", 400);                        // espace avant ':'
+        test(r, "Host: x\r\nContent-Length: 1\r\nContent-Length: 1\r\n", 400);
+
+        // --- flux coupé ---
+        testRaw("", -1);                                     // rien reçu
+        testRaw("GET / HTTP/1.1\r\nHost: x\r\n", -1);        // pas de ligne vide finale
+        testRaw("GET / HTT", -1);                            // request line coupée
     }
 }
