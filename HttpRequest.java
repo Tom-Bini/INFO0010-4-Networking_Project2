@@ -62,7 +62,7 @@ public class HttpRequest {
             throwError400("Host header absent");
         }
 
-        readBody(in);
+        readBody();
 
     }
 
@@ -162,7 +162,7 @@ public class HttpRequest {
         }
     }
 
-    private void readBody(InputStream in) throws BlackjackServerException, IOException {
+    private void readBody() throws BlackjackServerException, IOException {
         switch (methodName) {
             case "GET":
                 if (!headerOptions.containsKey("CONTENT-LENGTH")) {
@@ -193,10 +193,10 @@ public class HttpRequest {
                         body = new byte[bodyLength];
 
                         for (int b = 0; b < bodyLength;) {
-                            int bytesReceived = in.read(body, b, bodyLength - b);
+                            int bytesReceived = inputStream.read(body, b, bodyLength - b);
 
                             if (bytesReceived == -1) {
-                                throw new EOFException();
+                                throw new EOFException("no byte can be read in the body at offset = " + b);
                             }
 
                             b += bytesReceived;
