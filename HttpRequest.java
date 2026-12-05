@@ -3,18 +3,6 @@ import java.util.*;
 
 public class HttpRequest {
 
-    public static class BlackjackServerException extends Exception {
-        final private int error;
-        public BlackjackServerException(String message, int errorCode) {
-            super(message);
-            this.error = errorCode;
-        }
-
-        public int getErrorCode() {
-            return this.error;
-        }
-    }
-
     private static final int LENGTH_LIMIT = 8192;
     private static final int MAX_HEADER_FIELDS = 256;
     private static final int MAX_BODY_LENGTH = 1024;
