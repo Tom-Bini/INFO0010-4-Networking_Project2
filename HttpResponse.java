@@ -28,8 +28,16 @@ public class HttpResponse {
         }
 
         for (Map.Entry<String, String> entry : this.headerOptions.entrySet()) {
-            if (entry.getKey().toUpperCase(Locale.ROOT) == "Content-Length".toUpperCase(Locale.ROOT)) {
+            if (entry.getKey().equalsIgnoreCase("Content-Length")) {
                 throw new IllegalArgumentException("Content-Length header already present, must be avoided");
+            }
+
+            if (entry.getKey() == null || entry.getValue() == null) {
+                throw new IllegalArgumentException("One key or value is null");
+            }
+            
+            if(entry.getKey().contains("\r") || entry.getKey().contains("\n") || entry.getValue().contains("\r") || entry.getValue().contains("\n") || entry.getKey().isEmpty() || entry.getKey().contains(":")) {
+                throw new IllegalArgumentException("This header makes problems : Key : " + entry.getKey().replace('\r', ' ').replace('\n', ' ') + ", Value : " + entry.getValue().replace('\r', ' ').replace('\n', ' '));
             }
         }
 
@@ -38,12 +46,6 @@ public class HttpResponse {
         }
 
         this.headerOptions.put("Connection", "close");
-
-        for (Map.Entry<String, String> entry : this.headerOptions.entrySet()) {
-            if(entry.getKey().contains("\r") || entry.getKey().contains("\n") || entry.getValue().contains("\r") || entry.getValue().contains("\n") || entry.getKey().isEmpty() || entry.getKey().contains(":") || entry.getKey() == null || entry.getValue() == null) {
-                throw new IllegalArgumentException("This header makes problems : Key : " + entry.getKey().replace('\r', ' ').replace('\n', ' ') + ", Value : " + entry.getValue().replace('\r', ' ').replace('\n', ' '));
-            }
-        }
 
     }
 
