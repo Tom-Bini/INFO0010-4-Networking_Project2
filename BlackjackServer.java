@@ -41,8 +41,7 @@ public class BlackjackServer {
                 System.out.println("Server listening on port " + port);
                 while (true) {
                     Socket s = ss.accept(); // blocks until a client connects
-                    pool.execute(new ConnexionHandler());
-                    new GameSession(s, i).start(); // one thread per connection
+                    pool.execute(new ConnexionHandler(s));
                     System.out.println("The client " + i + " join the server");
                     i++;
                 }
