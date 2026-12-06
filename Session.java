@@ -20,13 +20,8 @@ public class Session {
         return now > timestamp + TIMEOUT_DURATION;
     }
 
-    public boolean isExpired() {
-        return isExpired(new Date().getTime());
-    }
-
     synchronized public void setName(String n) {
         this.name = n;
-        return;
     }
 
     synchronized public String getName() {

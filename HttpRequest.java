@@ -276,24 +276,17 @@ public class HttpRequest {
         String[] pairs = cookieHeader.split(";");
 
         for (String pair : pairs) {
-            pair.trim();
+            pair = pair.trim();
 
-            int index = cookieHeader.indexOf("=");
+            int index = pair.indexOf("=");
 
-            if (pair.substring(index).contains(name)) {
+            if (pair.substring(0, index).equals(name)) {
                 
-                return cookieHeader.substring(index + 1);
-                
-            } else {
-                
-                return null;
-                
+                return pair.substring(index + 1);
             }
         }
 
-        cookieHeader = cookieHeader.substring(cookieHeader.indexOf(name));
-
-        return cookieHeader.substring(cookieHeader.indexOf("=") + 1, cookieHeader.indexOf(";"));
+        return null;
     }
 
     public static void main(String[] args) {
