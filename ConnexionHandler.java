@@ -87,7 +87,7 @@ public class ConnexionHandler implements Runnable{
                     String sessId = request.getCookie("SESSID");
                     session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
 
-                    if (session.getId() != sessId) {
+                    if (sessId != null && !session.getId().equals(sessId)) {
                         headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
                     }
 
@@ -97,7 +97,7 @@ public class ConnexionHandler implements Runnable{
                     headerOptions.put("Allow", "GET, POST");
 
                 }
-                
+
                 break;
 
             case "/":
