@@ -72,7 +72,7 @@ public class ConnexionHandler implements Runnable{
         
             default:
                 statusCode = 501;
-                break;
+                return new HttpResponse(statusCode, headerOptions, body, chunked);
         }
 
         switch (url) {
@@ -84,28 +84,31 @@ public class ConnexionHandler implements Runnable{
                 if (methodName.equals("GET")) {
                     statusCode = 303;
                     url = "/play.html";
+                    headerOptions.put("Location", "/play.html");
                 } else {
                     statusCode = 405;
-                    headerOptions.put("Allow", "");
+                    headerOptions.put("Allow", "GET");
                 }
                 
                 break;
 
-            case "leaderboard.html":
+            case "/leaderboard.html":
                 if (methodName.equals("POST")) {
                     statusCode = 405;
-                    headerOptions.put("Allow", "");
+                    headerOptions.put("Allow", "GET");
                 }
+                break;
                  
             case "/logo.png":
                 chunked = true;
                 break;
         
             default:
+                statusCode = 404;
                 break;
         }
 
-        return new HttpResponse(200, headerOptions, body, false);
+        return new HttpResponse(statusCode, headerOptions, body, chunked);
 
     }
 
