@@ -1,5 +1,4 @@
-import java.io.*;
-import java.net.*;
+import java.io.IOException;
 import java.util.ArrayList;
 
 /**
@@ -16,17 +15,12 @@ import java.util.ArrayList;
  *   3. leave the loop on QUIT, end of game, client disconnection or error,
  *      and always close the socket in the finally block.
  */
-public class GameSession extends Thread {
-    /** Socket of the client; closed when the session ends. */
-    private final Socket socket;
-    /** Text reader on the socket; readLine() takes care of CRLF line splitting. */
-    private BufferedReader in;
-    /** Raw byte output of the socket; every response is written then flushed. */
-    private OutputStream out;
+public class GameSession {
+
     /** Main-loop flag; set to false to end the session. */
     private boolean running = true;
-    /** Sequence number of the client (only used in log messages). */
-    int identifiant;
+
+    private String response;
 
     /** Chips of the player; starts at 100. The bet is deducted when a round starts. */
     private int bankroll = 100;
@@ -45,13 +39,9 @@ public class GameSession extends Thread {
      * Prepares a session: builds and shuffles the deck for this client.
      * The thread itself is started by the caller with start().
      *
-     * @param socket connected client socket
-     * @param i      sequence number of the client
      */
-    public GameSession(Socket socket, int i) {
-        this.socket = socket;
+    public GameSession() {
         deck = new Deck();
-        identifiant = i;
     }
 
     /**
@@ -68,51 +58,30 @@ public class GameSession extends Thread {
      * vanished client triggers SocketException/IOException; in every case the
      * socket is closed and only this thread ends.
      */
-    @Override
-    public void run() {
-        try {
-            socket.setSoTimeout(30000); // a client silent for 30 s -> SocketTimeoutException
-            in  = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            out = socket.getOutputStream();
-
-            while (running) {
-                // --- read one full request: lines until the blank line ---
-                ArrayList<String> line = new ArrayList<>();
-                boolean noRead = false;
-                while (true) {
-                    String read = in.readLine();
-                    if (read == null) { // end of stream: client closed the connection
-                        running = false;
-                        noRead = true;
-                        break;
-                    }
-                    if (read.isEmpty()) break; // blank line = end of the request
-                    line.add(read);
-                }
-                if (noRead) break;
-                // --- a valid request has exactly one line ---
-                if (line.size() != 1) { send("WRONG"); continue; }
-                // --- dispatch on the keyword (first word) ---
-                String[] parts = line.get(0).split(" ");
-                switch (parts[0]) {
-                    case "BET"   -> handleBet(parts);
-                    case "HIT"   -> handleHit(parts);
-                    case "STAND" -> handleStand(parts);
-                    case "BANK"  -> handleBank(parts);
-                    case "QUIT"  -> handleQuit(parts);
-                    default      -> send("WRONG"); // unknown request, connection stays open
-                }
-            }
-        } catch (SocketTimeoutException e) {
-            System.err.println("The client " + identifiant + " did not answer in time.");
-        } catch (SocketException e) {
-            System.err.println("Socket closed");
-        } catch (IOException e) {
-            System.err.println("Network error: " + e);
-        } finally {
-            // Always release the connection, whatever happened above.
-            try { socket.close(); } catch (IOException e) { }
+    
+    public synchronized String handle(String request) {
+        response = null;
+        String[] parts = request.split(" ");
+        if (parts.length == 0) { send("WRONG"); return response; }
+        switch (parts[0]) {
+            case "BET"    -> handleBet(parts);
+            case "HIT"    -> handleHit(parts);
+            case "STAND"  -> handleStand(parts);
+            case "BANK"   -> handleBank(parts);
+            case "STATUS" -> handleStatus(parts);
+            case "QUIT"   -> handleQuit(parts);
+            default       -> send("WRONG");
         }
+        return response;
+    }
+
+    public synchronized boolean isRunning() { return running; }
+    public synchronized int getBankroll() { return bankroll; }
+
+    public void handleStatus(String[] parts) {
+        if (parts.length != 1) { send("WRONG"); return; }
+        if (!roundInProgress) { send("NO ACTIVE ROUND"); return; }
+        send(clientHand.format("PLAYER", false), dealerHand.format("DEALER", true));
     }
 
     /**
@@ -121,14 +90,9 @@ public class GameSession extends Thread {
      * bytes really leave the program.
      *
      * @param lines the lines of the message, without line terminator
-     * @throws IOException if the socket cannot be written
      */
-    private void send(String... lines) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        for (String l : lines) sb.append(l).append("\r\n");
-        sb.append("\r\n");
-        out.write(sb.toString().getBytes());
-        out.flush();
+    private void send(String... lines) {
+        response = String.join("\r\n", lines);
     }
 
     /**
@@ -148,9 +112,8 @@ public class GameSession extends Thread {
      * (dealer natural only), and GAME OVER is appended when the game ends.
      *
      * @param parts the request split on spaces ("BET", amount)
-     * @throws IOException if the response cannot be sent
      */
-    public void handleBet(String[] parts) throws IOException {
+    public void handleBet(String[] parts) {
         if (parts.length != 2) {
             send("WRONG");
             return;
@@ -225,9 +188,8 @@ public class GameSession extends Thread {
      *   - last card of the deck taken without bust -> settled as if the player had stood.
      *
      * @param parts the request split on spaces
-     * @throws IOException if the response cannot be sent
      */
-    public void handleHit(String[] parts) throws IOException {
+    public void handleHit(String[] parts) {
         if (!roundInProgress) {
             send("NO ACTIVE ROUND");
             return;
@@ -282,9 +244,8 @@ public class GameSession extends Thread {
      * total is 16 or less (and cards remain), then the round is settled.
      *
      * @param parts the request split on spaces, or null when called internally
-     * @throws IOException if the response cannot be sent
      */
-    public void handleStand(String[] parts) throws IOException {
+    public void handleStand(String[] parts) {
         if (!roundInProgress) {
             send("NO ACTIVE ROUND");
             return;
@@ -313,9 +274,8 @@ public class GameSession extends Thread {
      * progress is already deducted). Allowed at any time.
      *
      * @param parts the request split on spaces
-     * @throws IOException if the response cannot be sent
      */
-    public void handleBank(String[] parts) throws IOException {
+    public void handleBank(String[] parts) {
         if (parts.length != 1) {
             send("WRONG");
             return;
@@ -335,9 +295,8 @@ public class GameSession extends Thread {
      * running is false, and the socket is closed by its finally block.
      *
      * @param parts the request split on spaces
-     * @throws IOException if the "WRONG" response cannot be sent
      */
-    public void handleQuit(String[] parts) throws IOException {
+    public void handleQuit(String[] parts) {
         if (parts.length != 1) {
             send("WRONG");
             return;
@@ -364,9 +323,8 @@ public class GameSession extends Thread {
      * fewer than 4 cards remain in the deck (see endOfGame()).
      *
      * @param reply lines already built for this response (hands + round status)
-     * @throws IOException if the response cannot be sent
      */
-    private void gameOver(ArrayList<String> reply) throws IOException {
+    private void gameOver(ArrayList<String> reply) {
         reply.add("GAME OVER");
         reply.add("BANKROLL " + bankroll);
         running = false;
@@ -382,9 +340,8 @@ public class GameSession extends Thread {
      *   WIN  -> +2*amount (bet back + 1:1 gain);  PUSH -> +amount;  LOSE -> +0.
      *
      * @param reply lines already built (PLAYER and DEALER hands, possibly an info line)
-     * @throws IOException if the response cannot be sent
      */
-    private void roundStatus(ArrayList<String> reply) throws IOException {
+    private void roundStatus(ArrayList<String> reply) {
         if (dealerHand.total() > 21) {
             // Dealer busts: the player wins.
             reply.add("WIN " + amount);
@@ -432,9 +389,8 @@ public class GameSession extends Thread {
      * of the deck without busting: both hands are shown and the round is settled
      * as if a stand had followed (the dealer cannot draw anything anyway).
      *
-     * @throws IOException if the response cannot be sent
      */
-    private void handleNoCard() throws IOException {
+    private void handleNoCard() {
         ArrayList<String> reply = new ArrayList<>();
         reply.add(clientHand.format("PLAYER", false));
         reply.add(dealerHand.format("DEALER", false));
