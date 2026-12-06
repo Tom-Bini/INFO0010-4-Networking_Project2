@@ -8,10 +8,12 @@ import java.util.Map;
 public class ConnexionHandler implements Runnable{
 
     Socket socket;
+    SessionManager sessionManager;
 
-    ConnexionHandler(Socket s) {
+    ConnexionHandler(Socket s, SessionManager sm) {
 
        this.socket = s;
+       this.sessionManager = sm;
 
     }
 
@@ -57,6 +59,7 @@ public class ConnexionHandler implements Runnable{
         byte[] body = new byte[0];
         int statusCode = 200;
         boolean chunked = false;
+        Session session = null;
 
         switch (methodName) {
             case "GET":
@@ -75,12 +78,26 @@ public class ConnexionHandler implements Runnable{
         switch (url) {
             case "/play.html":
                 if (methodName.equals("POST")) {
+
                     statusCode = 303;
                     headerOptions.put("Location", "/play.html");
-                } else if (!methodName.equals("GET")) {
+
+                } else if (methodName.equals("GET")) {
+
+                    String sessId = request.getCookie("SESSID");
+                    session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
+
+                    if (session.getId() != sessId) {
+                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
+                    }
+
+                } else {
+
                     statusCode = 405;
                     headerOptions.put("Allow", "GET, POST");
+
                 }
+                
                 break;
 
             case "/":

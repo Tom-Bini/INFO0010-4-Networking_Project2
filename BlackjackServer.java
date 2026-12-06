@@ -35,8 +35,12 @@ public class BlackjackServer {
 
             ExecutorService pool = Executors.newFixedThreadPool(maxThreads);
 
-            int port = 8014; // 2xxx, where xxx = last three digits of the student ID
+            int port = 8014; // 80xx, where xx = group ID
+
+            SessionManager sessionManager = new SessionManager();
+
             int i = 0; // sequence number given to each client (used in log messages)
+
             try (ServerSocket ss = new ServerSocket(port)) {
                 System.out.println("Server listening on port " + port);
                 while (true) {

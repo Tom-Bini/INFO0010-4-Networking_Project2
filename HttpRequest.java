@@ -280,7 +280,7 @@ public class HttpRequest {
 
             int index = pair.indexOf("=");
 
-            if (pair.substring(0, index).equals(name)) {
+            if (pair.substring(0, index).equals(name) && index >= 0) {
                 
                 return pair.substring(index + 1);
             }
