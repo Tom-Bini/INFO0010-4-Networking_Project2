@@ -16,7 +16,11 @@ public class Session {
     }
 
     public boolean isExpired(long now) {
-        return new Date().getTime() < timestamp + TIMEOUT_DURATION;
+        return now < timestamp + TIMEOUT_DURATION;
+    }
+
+    public boolean isExpired() {
+        return isExpired(new Date().getTime());
     }
 
     public void setName(String n) {
@@ -27,5 +31,4 @@ public class Session {
     public String getName() {
         return this.name;
     }
-    
 }
