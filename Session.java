@@ -6,12 +6,14 @@ public class Session {
 
     private final String id;
     private final long timestamp;
+    private final GameSession game;
     private String name;
 
     Session(String sessionId) {
 
         this.timestamp = new Date().getTime();
         this.id = sessionId;
+        this.game = new GameSession();
         this.name = "";
 
     }
@@ -30,5 +32,9 @@ public class Session {
 
     public String getId() {
         return this.id;
+    }
+
+    public GameSession getGame() {
+        return this.game;
     }
 }
