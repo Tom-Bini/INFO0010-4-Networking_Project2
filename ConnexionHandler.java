@@ -1,5 +1,6 @@
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
@@ -51,7 +52,7 @@ public class ConnexionHandler implements Runnable{
         }
     }
 
-    private HttpResponse route(HttpRequest request) {
+    private HttpResponse route(HttpRequest request) throws BlackjackServerException, UnsupportedEncodingException {
 
         String methodName = request.getMethodName();
         String url = request.getUrl();
@@ -93,24 +94,27 @@ public class ConnexionHandler implements Runnable{
                     statusCode = 303;
                     headerOptions.put("Location", "/play.html");
 
-                    body = request.getBody();
-
-                    String bodyText = body.toString();
-
+                    byte[] requestBody = request.getBody();
+                    String bodyText = new String(requestBody, "UTF-8");
                     int indexEqual = bodyText.indexOf("=");
 
-                    if (indexEqual <= 0) {
-                        String bodyKey = bodyText.substring(0, indexEqual);
-                        String bodyValue = bodyText.substring(indexEqual + 1);
+                    if (indexEqual > 0 && bodyText.substring(0, indexEqual).equals("name")) {
+                        String name;
+                        try {
 
-                        if (bodyKey.equals("name")) {
-                            bodyValue = URLDecoder.decode(bodyValue, "UTF-8");
-                            session.setName(bodyValue);
+                            name = URLDecoder.decode(bodyText.substring(indexEqual + 1), "UTF-8").trim();
+
+                        } catch (IllegalArgumentException e) {
+                            throw new BlackjackServerException("Invalid encoding", 400);
                         }
+
+                        if (name.isEmpty() || name.length() > 20) {
+                            throw new BlackjackServerException("Invalid name", 400);
+                        }
+
+                        session.setName(name);
                     }
-
                     
-
                 } else if (methodName.equals("GET")) {
 
                     sessId = getSession(request);
