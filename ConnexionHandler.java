@@ -1,7 +1,6 @@
 import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
-import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.util.HashMap;
 import java.util.Map;
@@ -9,8 +8,6 @@ import java.util.Map;
 public class ConnexionHandler implements Runnable{
 
     Socket socket;
-    HttpRequest request;
-    HttpResponse response;
 
     ConnexionHandler(Socket s) {
 
@@ -24,9 +21,9 @@ public class ConnexionHandler implements Runnable{
 
             socket.setSoTimeout(60000);
 
-            request = new HttpRequest(socket.getInputStream());
+            HttpRequest request = new HttpRequest(socket.getInputStream());
 
-            response = route(request);
+            HttpResponse response = route(request);
 
             response.send(socket.getOutputStream());
             
@@ -77,13 +74,18 @@ public class ConnexionHandler implements Runnable{
 
         switch (url) {
             case "/play.html":
-                
+                if (methodName.equals("POST")) {
+                    statusCode = 303;
+                    headerOptions.put("Location", "/play.html");
+                } else if (!methodName.equals("GET")) {
+                    statusCode = 405;
+                    headerOptions.put("Allow", "GET, POST");
+                }
                 break;
 
             case "/":
                 if (methodName.equals("GET")) {
                     statusCode = 303;
-                    url = "/play.html";
                     headerOptions.put("Location", "/play.html");
                 } else {
                     statusCode = 405;
@@ -98,11 +100,11 @@ public class ConnexionHandler implements Runnable{
                     headerOptions.put("Allow", "GET");
                 }
                 break;
-                 
-            case "/logo.png":
-                chunked = true;
+
+            case "/ws":
+
                 break;
-        
+
             default:
                 statusCode = 404;
                 break;

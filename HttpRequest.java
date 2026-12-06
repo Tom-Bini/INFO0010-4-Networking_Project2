@@ -266,6 +266,14 @@ public class HttpRequest {
         return this.body;
     }
 
+    public String getCookie(String name) {
+        String cookieHeader = this.headerOptions.get("Cookie".toUpperCase(Locale.ROOT));
+
+        cookieHeader = cookieHeader.substring(cookieHeader.indexOf(name));
+
+        return cookieHeader.substring(cookieHeader.indexOf("=") + 1, cookieHeader.indexOf(";"));
+    }
+
     public static void main(String[] args) {
         // --- request line (Host ajouté automatiquement) ---
         test("GET /play.html HTTP/1.1", 0);
