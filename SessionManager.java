@@ -12,10 +12,6 @@ public class SessionManager {
     }
     
     synchronized private Session getOrCreate(String id, long now) {
-        if (id != null && s.containsKey(id) && s.get(id).isExpired(new Date().getTime())) {
-
-        }
-
         if (id != null) {
             if (s.containsKey(id)) {
                 if (!s.get(id).isExpired()) {
