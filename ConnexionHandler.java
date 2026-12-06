@@ -2,6 +2,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -60,6 +61,7 @@ public class ConnexionHandler implements Runnable{
         int statusCode = 200;
         boolean chunked = false;
         Session session = null;
+        String sessId;
 
         switch (methodName) {
             case "GET":
@@ -79,15 +81,44 @@ public class ConnexionHandler implements Runnable{
             case "/play.html":
                 if (methodName.equals("POST")) {
 
-                    statusCode = 303;
-                    headerOptions.put("Location", "/play.html");
-
-                } else if (methodName.equals("GET")) {
-
-                    String sessId = request.getCookie("SESSID");
+                    sessId = getSession(request);
                     session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
 
                     if (sessId != null && !session.getId().equals(sessId)) {
+                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
+                    } else if (sessId == null) {
+                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
+                    }
+
+                    statusCode = 303;
+                    headerOptions.put("Location", "/play.html");
+
+                    body = request.getBody();
+
+                    String bodyText = body.toString();
+
+                    int indexEqual = bodyText.indexOf("=");
+
+                    if (indexEqual <= 0) {
+                        String bodyKey = bodyText.substring(0, indexEqual);
+                        String bodyValue = bodyText.substring(indexEqual + 1);
+
+                        if (bodyKey.equals("name")) {
+                            bodyValue = URLDecoder.decode(bodyValue, "UTF-8");
+                            session.setName(bodyValue);
+                        }
+                    }
+
+                    
+
+                } else if (methodName.equals("GET")) {
+
+                    sessId = getSession(request);
+                    session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
+
+                    if (sessId != null && !session.getId().equals(sessId)) {
+                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
+                    } else if (sessId == null) {
                         headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
                     }
 
@@ -129,6 +160,10 @@ public class ConnexionHandler implements Runnable{
 
         return new HttpResponse(statusCode, headerOptions, body, chunked);
 
+    }
+
+    private String getSession(HttpRequest req) {
+        return req.getCookie("SESSID");
     }
 
     private void send(HttpResponse response) {
