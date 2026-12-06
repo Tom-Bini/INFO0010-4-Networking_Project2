@@ -269,6 +269,28 @@ public class HttpRequest {
     public String getCookie(String name) {
         String cookieHeader = this.headerOptions.get("Cookie".toUpperCase(Locale.ROOT));
 
+        if (cookieHeader == null) {
+            return cookieHeader;
+        }
+
+        String[] pairs = cookieHeader.split(";");
+
+        for (String pair : pairs) {
+            pair.trim();
+
+            int index = cookieHeader.indexOf("=");
+
+            if (pair.substring(index).contains(name)) {
+                
+                return cookieHeader.substring(index + 1);
+                
+            } else {
+                
+                return null;
+                
+            }
+        }
+
         cookieHeader = cookieHeader.substring(cookieHeader.indexOf(name));
 
         return cookieHeader.substring(cookieHeader.indexOf("=") + 1, cookieHeader.indexOf(";"));

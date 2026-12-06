@@ -2,33 +2,38 @@ import java.util.Date;
 
 public class Session {
 
-    private final long TIMEOUT_DURATION = 10 * 60 * 1000; //min * s/min * ms/s
+    static final long TIMEOUT_DURATION = 10 * 60 * 1000; //min * s/min * ms/s
 
     private final String id;
     private final long timestamp;
     private String name;
 
-    Session() {
+    Session(String sessionId) {
 
         this.timestamp = new Date().getTime();
-        
+        this.id = sessionId;
+        this.name = "";
 
     }
 
     public boolean isExpired(long now) {
-        return now < timestamp + TIMEOUT_DURATION;
+        return now > timestamp + TIMEOUT_DURATION;
     }
 
     public boolean isExpired() {
         return isExpired(new Date().getTime());
     }
 
-    public void setName(String n) {
+    synchronized public void setName(String n) {
         this.name = n;
         return;
     }
 
-    public String getName() {
+    synchronized public String getName() {
         return this.name;
+    }
+
+    public String getId() {
+        return this.id;
     }
 }
