@@ -141,6 +141,10 @@ public class HttpResponse {
         }
     }
 
+    public int getStatusCode() {
+        return this.statusCode;
+    }
+
     private static void test(String name, HttpResponse r, String expected) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         r.send(out);

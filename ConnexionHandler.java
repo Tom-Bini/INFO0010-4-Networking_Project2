@@ -35,6 +35,10 @@ public class ConnexionHandler implements Runnable{
             HttpResponse response = route(request);
 
             response.send(socket.getOutputStream());
+
+            if (response.getStatusCode() == 101) {
+                playWebSocket(request);
+            }
             
 
         } catch (BlackjackServerException e) {
@@ -211,6 +215,26 @@ public class ConnexionHandler implements Runnable{
         try {
             response.send(socket.getOutputStream());
         } catch (IOException e) {
+
+        }
+    }
+
+    private void playWebSocket(HttpRequest request) throws IOException {
+
+        String sessId = getSession(request);
+        Session session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
+
+        GameSession game = session.getGame();
+
+        WebSocket ws = new WebSocket(socket);
+
+        while (game.isRunning()) {
+            String msg = ws.receive();
+            String answer = game.handle(msg);
+
+            if (answer != null) {
+                ws.send(answer);
+            }
 
         }
     }
