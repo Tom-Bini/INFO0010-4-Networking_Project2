@@ -1,13 +1,18 @@
 import java.io.EOFException;
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 public class ConnexionHandler implements Runnable{
+
+    private static final String WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
     Socket socket;
     SessionManager sessionManager;
@@ -52,7 +57,7 @@ public class ConnexionHandler implements Runnable{
         }
     }
 
-    private HttpResponse route(HttpRequest request) throws BlackjackServerException, UnsupportedEncodingException {
+    private HttpResponse route(HttpRequest request) throws BlackjackServerException {
 
         String methodName = request.getMethodName();
         String url = request.getUrl();
@@ -95,14 +100,14 @@ public class ConnexionHandler implements Runnable{
                     headerOptions.put("Location", "/play.html");
 
                     byte[] requestBody = request.getBody();
-                    String bodyText = new String(requestBody, "UTF-8");
+                    String bodyText = new String(requestBody, StandardCharsets.UTF_8);
                     int indexEqual = bodyText.indexOf("=");
 
                     if (indexEqual > 0 && bodyText.substring(0, indexEqual).equals("name")) {
                         String name;
                         try {
 
-                            name = URLDecoder.decode(bodyText.substring(indexEqual + 1), "UTF-8").trim();
+                            name = URLDecoder.decode(bodyText.substring(indexEqual + 1), StandardCharsets.UTF_8).trim();
 
                         } catch (IllegalArgumentException e) {
                             throw new BlackjackServerException("Invalid encoding", 400);
@@ -154,7 +159,35 @@ public class ConnexionHandler implements Runnable{
                 break;
 
             case "/ws":
+                if (methodName.equals("GET")) {
+                    
+                    if (request.getHeaderOptionValue("Upgrade").equals("websocket")) {
+                        if (request.getHeaderOptionValue("Connexion").equals("upgrade")) {
+                            if (request.getHeaderOptionValue("Sec-WebSocket-Version").equals("13")) {
+                                if (request.getHeaderOptionValue("Sec-WebSocket-Key") != null) {
+                                    String acceptKey = computeAccept();
 
+                                    statusCode = 101;
+                                    headerOptions.put("Upgrade", "websocket");
+                                    headerOptions.put("Connection", "Upgrade");
+                                    headerOptions.put("Sec-WebSocket-Accept", acceptKey);
+                                } else {
+                                    new BlackjackServerException("'Upgrade' field not equal to 'websocket'", 400);
+                                }
+                            } else {
+                                new BlackjackServerException("'Connection' field not equal to 'upgrade'", 400);
+                            }
+                        } else {
+                            new BlackjackServerException("'Sec-WebSocket-Version' field not equal to '13'", 400);
+                        }
+                    } else {
+                        new BlackjackServerException("'Sec-WebSocket-Key' field not found in the request", 400);
+                    }
+
+                } else {
+                    statusCode = 405;
+                    headerOptions.put("Allow", "GET");
+                }
                 break;
 
             default:
@@ -168,6 +201,21 @@ public class ConnexionHandler implements Runnable{
 
     private String getSession(HttpRequest req) {
         return req.getCookie("SESSID");
+    }
+
+    private String computeAccept(String clientKey) {
+
+        clientKey += WEBSOCKET_GUID;
+
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] hashBytes = md.digest(clientKey.getBytes(StandardCharsets.UTF_8));
+
+            return Base64.getEncoder().encodeToString(hashBytes);
+
+        } catch (NoSuchAlgorithmException e) {
+            throw new RuntimeException("SHA-1 algorithm not found");
+        }
     }
 
     private void send(HttpResponse response) {
