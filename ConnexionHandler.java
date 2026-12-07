@@ -161,8 +161,8 @@ public class ConnexionHandler implements Runnable{
             case "/ws":
                 if (methodName.equals("GET")) {
                     
-                    if (!"websocket".equals(request.getHeaderOptionValue("Upgrade").toLowerCase())) { throw new BlackjackServerException("'Upgrade' field not equal to 'websocket'", 400); }
-                    if (request.getHeaderOptionValue("Connection") != null && !request.getHeaderOptionValue("Connection").toLowerCase().contains("upgrade")) { throw new BlackjackServerException("'Connection' field not equal to 'upgrade'", 400); }
+                    if (!"websocket".equalsIgnoreCase(request.getHeaderOptionValue("Upgrade"))) { throw new BlackjackServerException("'Upgrade' field not equal to 'websocket'", 400); }
+                    if (request.getHeaderOptionValue("Connection") == null || !request.getHeaderOptionValue("Connection").toLowerCase().contains("upgrade")) { throw new BlackjackServerException("'Connection' field not equal to 'upgrade'", 400); }
                     if (!"13".equals(request.getHeaderOptionValue("Sec-WebSocket-Version"))) { throw new BlackjackServerException("'Sec-WebSocket-Version' field not equal to '13'", 400); }
                     if (request.getHeaderOptionValue("Sec-WebSocket-Key") == null || request.getHeaderOptionValue("Sec-WebSocket-Key").isEmpty()) { throw new BlackjackServerException("'Sec-WebSocket-Key' field not found in the request", 400); }
                     

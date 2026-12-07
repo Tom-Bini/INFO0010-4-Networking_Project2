@@ -61,7 +61,9 @@ public class HttpResponse {
             }
         }
 
-        this.headerOptions.put("Connection", "close");
+        if (this.statusCode != 101) {
+            this.headerOptions.put("Connection", "close");
+        }
 
     }
 
