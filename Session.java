@@ -6,7 +6,7 @@ public class Session {
 
     private final String id;
     private final long timestamp;
-    private final GameSession game;
+    private GameSession game;
     private String name;
 
     Session(String sessionId) {
@@ -36,5 +36,9 @@ public class Session {
 
     public GameSession getGame() {
         return this.game;
+    }
+
+    public void newGame() {
+        this.game = new GameSession();
     }
 }
