@@ -100,10 +100,6 @@ public class ConnexionHandler implements Runnable{
                         headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
                     }
 
-                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
-                    body = Pages.playPage(session.getName()).getBytes(StandardCharsets.UTF_8);
-                    chunked = true;
-
                     statusCode = 303;
                     headerOptions.put("Location", "/play.html");
 
@@ -138,6 +134,10 @@ public class ConnexionHandler implements Runnable{
                     } else if (sessId == null) {
                         headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
                     }
+
+                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
+                    body = Pages.playPage(session.getName()).getBytes(StandardCharsets.UTF_8);
+                    chunked = true;
 
                 } else {
 
