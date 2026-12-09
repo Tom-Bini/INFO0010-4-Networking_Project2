@@ -65,7 +65,6 @@ public class ConnexionHandler implements Runnable{
 
         String methodName = request.getMethodName();
         String url = request.getUrl();
-        String queryString = request.getQueryString();
         Map<String, String> headerOptions = new HashMap<String, String>();
         byte[] body = new byte[0];
         int statusCode = 200;
