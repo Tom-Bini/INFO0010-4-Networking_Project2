@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Blackjack</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<img src="data:image/png;base64,%%LOGO%%" alt="Blackjack" width="200">
+
+<noscript><p><strong>JavaScript is disabled: you must enable it in your browser to play.</strong></p></noscript>
+
+<form method="POST" action="/play.html">
+<label>Name: <input type="text" name="name" value="%%NAME%%" maxlength="20" required></label>
+<button type="submit">Save</button>
+</form>
+
+<h2>Dealer <span id="dealer-total"></span></h2>
+<div id="dealer"></div>
+
+<h2>Player <span id="player-total"></span></h2>
+<div id="player"></div>
+
+<p>Bankroll: <span id="bank">-</span></p>
+<p id="message">Connecting...</p>
+
+<form id="bet-form">
+<label>Bet: <input type="text" id="bet" value="10" size="6" inputmode="numeric"></label>
+<button type="submit" id="bet-button">Bet</button>
+</form>
+<p>
+<button type="button" id="hit">Hit</button>
+<button type="button" id="stand">Stand</button>
+</p>
+
+<p><a href="/leaderboard.html">Leaderboard</a></p>
+
+<script>
+var ws = new WebSocket("ws://" + location.host + "/ws");
+var buttons = ["bet-button", "hit", "stand"];
+
+function byId(id) { return document.getElementById(id); }
+
+function setMessage(text) { byId("message").textContent = text; }
+
+function enableButtons(on) {
+  for (var i = 0; i < buttons.length; i++) { byId(buttons[i]).disabled = !on; }
+}
+
+// Shows the cards of "PLAYER" or "DEALER" from the tokens of a BP line
+function showHand(who, tokens) {
+  var div = byId(who);
+  var total = "";
+  div.textContent = "";
+  for (var i = 0; i < tokens.length; i++) {
+    var t = tokens[i];
+    if (t === "??") {
+      addCard(div, "Back", "hidden card");
+    } else if (/^[2-9TJQKA][CDHS]$/.test(t)) {
+      addCard(div, t, t);
+    } else if (/^[0-9]+$/.test(t)) {
+      total = "(" + t + ")";
+    }
+  }
+  byId(who + "-total").textContent = total;
+}
+
+function addCard(div, file, alt) {
+  var img = document.createElement("img");
+  img.className = "card";
+  img.src = "/" + file + ".png";
+  img.alt = alt;
+  div.appendChild(img);
+}
+
+// Handles one BP message (several lines separated by CRLF)
+function show(data) {
+  var lines = data.split(/\r?\n/);
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    var parts = line.split(" ");
+    var word = parts[0];
+    if (word === "PLAYER") {
+      showHand("player", parts.slice(1));
+    } else if (word === "DEALER") {
+      showHand("dealer", parts.slice(1));
+    } else if (word === "BANKROLL") {
+      byId("bank").textContent = parts[1];
+    } else if (line === "NO ACTIVE ROUND") {
+      setMessage("No round in progress: place a bet.");
+    } else if (word === "WIN") {
+      setMessage("You win " + parts[1] + ".");
+    } else if (word === "BLACKJACK") {
+      setMessage("Blackjack! You win " + parts[1] + ".");
+    } else if (word === "LOSE") {
+      setMessage("You lose " + parts[1] + ".");
+    } else if (word === "PUSH") {
+      setMessage("Push: your bet is returned.");
+    } else if (line === "GAME OVER") {
+      setMessage("Game over. Reload the page to play again.");
+      enableButtons(false);
+    } else if (line === "INVALID BET") {
+      setMessage("Invalid bet.");
+    } else if (line === "INSUFFICIENT FUNDS") {
+      setMessage("Insufficient funds.");
+    } else if (line === "ROUND IN PROGRESS") {
+      setMessage("A round is already in progress.");
+    } else if (line === "WRONG") {
+      setMessage("Request not understood.");
+    }
+  }
+}
+
+// Sends an action, then asks for the bankroll (the bet is deducted at once)
+function act(request) {
+  if (ws.readyState !== 1) { return; }
+  ws.send(request);
+  ws.send("BANK");
+}
+
+ws.onopen = function () {
+  setMessage("Connected.");
+  ws.send("STATUS");
+  ws.send("BANK");
+};
+
+ws.onmessage = function (event) { show(event.data); };
+
+ws.onclose = function () {
+  enableButtons(false);
+  if (byId("message").textContent.indexOf("Game over") !== 0) {
+    setMessage("Connection closed. Reload the page to play again.");
+  }
+};
+
+byId("bet-form").onsubmit = function (event) {
+  event.preventDefault();
+  var amount = byId("bet").value.trim();
+  if (!/^[1-9][0-9]*$/.test(amount)) { setMessage("The bet must be a positive whole number."); return; }
+  act("BET " + amount);
+};
+byId("hit").onclick = function () { act("HIT"); };
+byId("stand").onclick = function () { act("STAND"); };
+</script>
+
+</body>
+</html>

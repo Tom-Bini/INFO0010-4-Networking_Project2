@@ -162,6 +162,21 @@ public class ConnexionHandler implements Runnable{
                 }
                 break;
 
+            case "/style.css":
+                if (methodName.equals("GET")) {
+                    byte[] css = Pages.stylesheet();
+                    if (css == null) {
+                        statusCode = 404;
+                    } else {
+                        headerOptions.put("Content-Type", "text/css; charset=UTF-8");
+                        body = css;
+                    }
+                } else {
+                    statusCode = 405;
+                    headerOptions.put("Allow", "GET");
+                }
+                break;
+
             case "/ws":
                 if (methodName.equals("GET")) {
                     
