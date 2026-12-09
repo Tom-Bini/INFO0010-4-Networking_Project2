@@ -100,6 +100,10 @@ public class ConnexionHandler implements Runnable{
                         headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
                     }
 
+                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
+                    body = Pages.playPage(session.getName()).getBytes(StandardCharsets.UTF_8);
+                    chunked = true;
+
                     statusCode = 303;
                     headerOptions.put("Location", "/play.html");
 
@@ -199,7 +203,15 @@ public class ConnexionHandler implements Runnable{
                 break;
 
             default:
-                statusCode = 404;
+                byte[] card = methodName.equals("GET") ? Pages.cardImage(url) : null;
+
+                if (card != null) {
+                    headerOptions.put("Content-Type", "image/png");
+                    body = card;
+                } else {
+                    statusCode = 404;
+                }
+
                 break;
         }
 
@@ -252,5 +264,7 @@ public class ConnexionHandler implements Runnable{
             }
 
         }
+
+        session.newGame();
     }
 }
