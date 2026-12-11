@@ -9,12 +9,17 @@
 
 <img src="data:image/png;base64,%%LOGO%%" alt="Blackjack" width="200">
 
-<noscript><p><strong>JavaScript is disabled: you must enable it in your browser to play.</strong></p></noscript>
+<noscript>
+<style>#game { display: none; }</style>
+<p><strong>JavaScript is disabled: you must enable it in your browser to play.</strong></p>
+</noscript>
 
 <form method="POST" action="/play.html">
 <label>Name: <input type="text" name="name" value="%%NAME%%" maxlength="20" required></label>
 <button type="submit">Save</button>
 </form>
+
+<div id="game">
 
 <h2>Dealer <span id="dealer-total"></span></h2>
 <div id="dealer"></div>
@@ -34,21 +39,38 @@
 <button type="button" id="stand">Stand</button>
 </p>
 
+</div>
+
 <p><a href="/leaderboard.html">Leaderboard</a></p>
 
 <script>
-var ws = new WebSocket("ws://" + location.host + "/ws");
-var buttons = ["bet-button", "hit", "stand"];
+// The game is played over a WebSocket. It is opened when the page loads and
+// reopened at the next action if the server closed it (idle player, game over,
+// expired session): the round is then resumed with STATUS.
+var ws = null;
+var pending = [];      // requests waiting for the WebSocket to open
+var gameOver = false;
 
 function byId(id) { return document.getElementById(id); }
 
 function setMessage(text) { byId("message").textContent = text; }
 
-function enableButtons(on) {
-  for (var i = 0; i < buttons.length; i++) { byId(buttons[i]).disabled = !on; }
+function connect() {
+  ws = new WebSocket("ws://" + location.host + "/ws");
+  ws.onopen = function () {
+    ws.send("STATUS");
+    ws.send("BANK");
+    while (pending.length > 0) { ws.send(pending.shift()); }
+  };
+  ws.onmessage = function (event) { show(event.data); };
+  ws.onclose = function () {
+    ws = null;
+    pending = [];
+    if (!gameOver) { setMessage("Disconnected: your next action will reconnect to the server."); }
+  };
 }
 
-// Shows the cards of "PLAYER" or "DEALER" from the tokens of a BP line
+// Shows the cards of "player" or "dealer" from the tokens of a BP line
 function showHand(who, tokens) {
   var div = byId(who);
   var total = "";
@@ -85,6 +107,7 @@ function show(data) {
       showHand("player", parts.slice(1));
     } else if (word === "DEALER") {
       showHand("dealer", parts.slice(1));
+      if (line.indexOf("??") !== -1) { setMessage("Your turn: hit or stand."); }
     } else if (word === "BANKROLL") {
       byId("bank").textContent = parts[1];
     } else if (line === "NO ACTIVE ROUND") {
@@ -98,8 +121,8 @@ function show(data) {
     } else if (word === "PUSH") {
       setMessage("Push: your bet is returned.");
     } else if (line === "GAME OVER") {
-      setMessage("Game over. Reload the page to play again.");
-      enableButtons(false);
+      gameOver = true;
+      setMessage("Game over. Place a bet to start a new game with 100 chips.");
     } else if (line === "INVALID BET") {
       setMessage("Invalid bet.");
     } else if (line === "INSUFFICIENT FUNDS") {
@@ -112,27 +135,21 @@ function show(data) {
   }
 }
 
-// Sends an action, then asks for the bankroll (the bet is deducted at once)
+// Sends an action, then asks for the bankroll (the bet is deducted at once).
+// If the WebSocket is closed, it is reopened and the requests are sent once open.
 function act(request) {
-  if (ws.readyState !== 1) { return; }
-  ws.send(request);
-  ws.send("BANK");
-}
-
-ws.onopen = function () {
-  setMessage("Connected.");
-  ws.send("STATUS");
-  ws.send("BANK");
-};
-
-ws.onmessage = function (event) { show(event.data); };
-
-ws.onclose = function () {
-  enableButtons(false);
-  if (byId("message").textContent.indexOf("Game over") !== 0) {
-    setMessage("Connection closed. Reload the page to play again.");
+  if (ws !== null && ws.readyState === WebSocket.OPEN) {
+    ws.send(request);
+    ws.send("BANK");
+    return;
   }
-};
+  pending.push(request, "BANK");
+  if (ws === null) {
+    gameOver = false;
+    setMessage("Connecting...");
+    connect();
+  }
+}
 
 byId("bet-form").onsubmit = function (event) {
   event.preventDefault();
@@ -142,6 +159,8 @@ byId("bet-form").onsubmit = function (event) {
 };
 byId("hit").onclick = function () { act("HIT"); };
 byId("stand").onclick = function () { act("STAND"); };
+
+connect();
 </script>
 
 </body>
