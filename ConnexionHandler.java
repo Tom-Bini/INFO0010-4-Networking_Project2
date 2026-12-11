@@ -121,6 +121,7 @@ public class ConnexionHandler implements Runnable{
                         }
 
                         session.setName(name);
+                        Leaderboard.rename(session.getId(), name);
                     }
                     
                 } else if (methodName.equals("GET")) {
@@ -159,7 +160,10 @@ public class ConnexionHandler implements Runnable{
                 break;
 
             case "/leaderboard.html":
-                if (methodName.equals("POST")) {
+                if (methodName.equals("GET")) {
+                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
+                    body = Pages.leaderboardPage(Leaderboard.rowsHtml()).getBytes(StandardCharsets.UTF_8);
+                } else {
                     statusCode = 405;
                     headerOptions.put("Allow", "GET");
                 }
@@ -261,6 +265,8 @@ public class ConnexionHandler implements Runnable{
             if (answer != null) {
                 ws.send(answer);
             }
+
+            Leaderboard.record(session.getId(), session.getName(), game.getBankroll());
 
         }
 

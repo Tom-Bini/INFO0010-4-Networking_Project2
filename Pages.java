@@ -14,6 +14,7 @@ public class Pages {
 
     /** play.html template and logo (Base64), read once on first use. */
     private static String template = null;
+    private static String leaderboardTemplate = null;
     private static String logoBase64 = null;
 
     /**
@@ -28,6 +29,17 @@ public class Pages {
         return template
                 .replace("%%LOGO%%", logoBase64)
                 .replace("%%NAME%%", escape(playerName));
+    }
+
+    /**
+     * Builds leaderboard.html: %%LOGO%% is replaced by the Base64 logo and
+     * %%ROWS%% by the table rows (already HTML-escaped by Leaderboard).
+     */
+    public static String leaderboardPage(String rowsHtml) {
+        load();
+        return leaderboardTemplate
+                .replace("%%LOGO%%", logoBase64)
+                .replace("%%ROWS%%", rowsHtml);
     }
 
     /** Stylesheet style.css, read once on first use (null if the file is missing). */
@@ -50,6 +62,10 @@ public class Pages {
             template = (html == null)
                     ? "<!DOCTYPE html><html><body><p>play.html not found on the server.</p></body></html>"
                     : new String(html, StandardCharsets.UTF_8);
+            byte[] board = readFile(new File("leaderboard.html"));
+            leaderboardTemplate = (board == null)
+                    ? "<!DOCTYPE html><html><body><p>leaderboard.html not found on the server.</p></body></html>"
+                    : new String(board, StandardCharsets.UTF_8);
             byte[] logo = readFile(new File("logo.png"));
             logoBase64 = (logo == null) ? "" : Base64.getEncoder().encodeToString(logo);
         }
