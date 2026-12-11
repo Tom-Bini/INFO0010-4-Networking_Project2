@@ -7,41 +7,52 @@
 </head>
 <body>
 
-<img src="data:image/png;base64,%%LOGO%%" alt="Blackjack" width="200">
+<header class="top">
+<img src="data:image/png;base64,%%LOGO%%" alt="Blackjack" width="120">
+<div class="top-side">
+<form method="POST" action="/play.html" class="name-form">
+<label for="name">Name</label>
+<input type="text" id="name" name="name" value="%%NAME%%" maxlength="20" placeholder="Your name" required>
+<button type="submit">Save</button>
+</form>
+<a href="/leaderboard.html">Leaderboard</a>
+</div>
+</header>
 
 <noscript>
 <style>#game { display: none; }</style>
 <p><strong>JavaScript is disabled: you must enable it in your browser to play.</strong></p>
 </noscript>
 
-<form method="POST" action="/play.html">
-<label>Name: <input type="text" name="name" value="%%NAME%%" maxlength="20" required></label>
-<button type="submit">Save</button>
-</form>
-
 <div id="game">
 
+<div class="table">
+<div class="hand">
 <h2>Dealer <span id="dealer-total"></span></h2>
-<div id="dealer"></div>
-
+<div id="dealer" class="cards"></div>
+</div>
+<div class="hand">
 <h2>Player <span id="player-total"></span></h2>
-<div id="player"></div>
-
-<p>Bankroll: <span id="bank">-</span></p>
-<p id="message">Connecting...</p>
-
-<form id="bet-form">
-<label>Bet: <input type="text" id="bet" value="10" size="6" inputmode="numeric"></label>
-<button type="submit" id="bet-button">Bet</button>
-</form>
-<p>
-<button type="button" id="hit">Hit</button>
-<button type="button" id="stand">Stand</button>
-</p>
-
+<div id="player" class="cards"></div>
+</div>
 </div>
 
-<p><a href="/leaderboard.html">Leaderboard</a></p>
+<div class="status">
+<p id="message" aria-live="polite">Connecting...</p>
+<p class="bank">Bankroll: <strong id="bank">-</strong> chips</p>
+</div>
+
+<div class="controls">
+<form id="bet-form">
+<label for="bet">Bet</label>
+<input type="text" id="bet" value="10" size="6" inputmode="numeric">
+<button type="submit" id="bet-button">Bet</button>
+</form>
+<button type="button" id="hit" disabled>Hit</button>
+<button type="button" id="stand" disabled>Stand</button>
+</div>
+
+</div>
 
 <script>
 // The game is played over a WebSocket. It is opened when the page loads and
@@ -54,6 +65,14 @@ var gameOver = false;
 function byId(id) { return document.getElementById(id); }
 
 function setMessage(text) { byId("message").textContent = text; }
+
+// Bet is usable between rounds, Hit and Stand only during a round
+function setRound(inRound) {
+  byId("bet-button").disabled = inRound;
+  byId("bet").disabled = inRound;
+  byId("hit").disabled = !inRound;
+  byId("stand").disabled = !inRound;
+}
 
 function connect() {
   ws = new WebSocket("ws://" + location.host + "/ws");
@@ -107,10 +126,16 @@ function show(data) {
       showHand("player", parts.slice(1));
     } else if (word === "DEALER") {
       showHand("dealer", parts.slice(1));
-      if (line.indexOf("??") !== -1) { setMessage("Your turn: hit or stand."); }
+      if (line.indexOf("??") !== -1) {
+        setMessage("Your turn: hit or stand.");
+        setRound(true);
+      } else {
+        setRound(false);
+      }
     } else if (word === "BANKROLL") {
       byId("bank").textContent = parts[1];
     } else if (line === "NO ACTIVE ROUND") {
+      setRound(false);
       setMessage("No round in progress: place a bet.");
     } else if (word === "WIN") {
       setMessage("You win " + parts[1] + ".");

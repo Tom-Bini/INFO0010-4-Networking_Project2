@@ -2,6 +2,28 @@ body {
     font-family: sans-serif; max-width: 640px; margin: 1em auto; padding: 0 1em;
 }
 
+/* Logo on the left, name form and links on the right */
+.top {
+    display: flex; align-items: center; justify-content: space-between; gap: 1em; flex-wrap: wrap;
+}
+
+.top-side {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 0.5em;
+}
+
+.name-form, #bet-form, .controls, .status {
+    display: flex; align-items: center; gap: 0.5em;
+}
+
+/* Game table: each hand keeps the height of a card, so nothing moves when cards appear */
+.table {
+    border: 1px solid #ccc; border-radius: 6px; padding: 0.5em 1em 1em 1em; margin-top: 1em;
+}
+
+.cards {
+    min-height: 100px;
+}
+
 img.card {
     height: 100px; margin-right: 4px;
 }
@@ -10,12 +32,49 @@ h2 {
     margin: 0.8em 0 0.3em 0; font-size: 1.1em;
 }
 
+.status {
+    justify-content: space-between; min-height: 2.5em;
+}
+
+.status p {
+    margin: 0.5em 0;
+}
+
+.controls {
+    flex-wrap: wrap;
+}
+
+#bet-form {
+    margin-right: 1em;
+}
+
+button {
+    padding: 0.3em 0.9em;
+}
+
+/* Leaderboard */
 table {
     border-collapse: collapse;
 }
 
 th, td {
     text-align: left; padding: 0.2em 1em 0.2em 0;
+}
+
+.board {
+    width: 100%;
+}
+
+.board th {
+    border-bottom: 1px solid #ccc;
+}
+
+.board th:first-child {
+    width: 3em;
+}
+
+.board td:last-child, .num {
+    text-align: right; padding-right: 0;
 }
 
 .anonymous {
