@@ -4,15 +4,37 @@ import java.io.OutputStream;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
+/**
+ * HttpResponse - an HTTP/1.1 response: status line, headers and body.
+ * The Content-Length / Transfer-Encoding and Connection headers are added
+ * automatically; send() writes the whole response on a stream.
+ */
 public class HttpResponse {
 
+    /** Maximum size, in bytes, of a chunk when chunked encoding is used. */
     private static final int MAX_CHUNK_SIZE = 128;
 
+    /** HTTP status code (101, 200, 303, 400...). */
     private int statusCode;
+    /** Headers to send, in insertion order (own copy of the caller's map). */
     private Map<String, String> headerOptions;
+    /** Body of the response (empty, never null). */
     private byte[] body;
+    /** True if the body is sent with chunked transfer encoding. */
     private boolean chunked;
 
+    /**
+     * Builds a response. Content-Length (or Transfer-Encoding: chunked) and
+     * Connection: close are added here; a 101 or 303 without body gets neither
+     * Content-Length nor chunking, and a 101 keeps its own Connection: Upgrade.
+     *
+     * @param statusCode    HTTP status code
+     * @param headerOptions extra headers (may be null); copied, never modified
+     * @param body          body bytes (may be null for an empty body)
+     * @param chunked       true to send the body in chunks of at most 128 bytes
+     * @throws IllegalArgumentException if a header is null, contains CR/LF (header
+     *         injection) or is Content-Length / Transfer-Encoding (set by this class)
+     */
     HttpResponse(int statusCode, Map<String, String> headerOptions, byte[] body, boolean chunked) throws IllegalArgumentException {
 
         this.statusCode = statusCode;
@@ -67,6 +89,14 @@ public class HttpResponse {
 
     }
 
+    /**
+     * Writes the response (status line, headers, empty line, body) and flushes.
+     * With chunked encoding, each chunk is "size in hexadecimal CRLF data CRLF"
+     * and the body ends with a chunk of size 0.
+     *
+     * @param out stream of the client socket
+     * @throws IOException if the connection fails
+     */
     public void send(OutputStream out) throws IOException {
         
         String reasonPhrase = readStatusCode(this.statusCode);
@@ -107,6 +137,7 @@ public class HttpResponse {
 
     }
 
+    /** @return the reason phrase of a status code ("OK", "Not Found"...) */
     private static String readStatusCode(int statusCode) {
         switch (statusCode) {
             case 101:
@@ -141,10 +172,12 @@ public class HttpResponse {
         }
     }
 
+    /** @return the HTTP status code of this response */
     public int getStatusCode() {
         return this.statusCode;
     }
 
+    /** Test helper: sends a response into memory and compares it to the expected text. */
     private static void test(String name, HttpResponse r, String expected) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         r.send(out);
@@ -156,6 +189,7 @@ public class HttpResponse {
         }
     }
 
+    /** Manual tests of the response format: run with "java HttpResponse". */
     public static void main(String[] args) throws Exception {
         Map<String, String> h = new LinkedHashMap<>();
         h.put("Content-Type", "text/plain");

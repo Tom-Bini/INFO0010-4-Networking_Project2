@@ -10,13 +10,32 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
+/**
+ * ConnexionHandler - job executed by a thread of the pool for ONE connection.
+ * It reads one HTTP request, routes it, sends the response and closes the
+ * socket. After a successful WebSocket handshake (101), the same thread stays
+ * on the connection to play the game until the player leaves.
+ */
 public class ConnexionHandler implements Runnable{
 
+    /** Constant of RFC 6455 appended to the client key to compute Sec-WebSocket-Accept. */
     private static final String WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
+    /** Maximum silence while reading an HTTP request (frees the thread of a client that sends nothing). */
+    private static final int HTTP_TIMEOUT_MS = 15000;
+
+    /** Maximum silence of a player on the WebSocket: the lifetime of a session (10 minutes). */
+    private static final int WEBSOCKET_TIMEOUT_MS = 10 * 60 * 1000;
+
+    /** Socket of the client connection. */
     Socket socket;
+    /** Sessions shared by all the threads. */
     SessionManager sessionManager;
 
+    /**
+     * @param s  accepted socket of the client
+     * @param sm table of sessions shared with the other handlers
+     */
     ConnexionHandler(Socket s, SessionManager sm) {
 
        this.socket = s;
@@ -24,11 +43,16 @@ public class ConnexionHandler implements Runnable{
 
     }
 
+    /**
+     * Handles the connection: reads the request, answers it, then closes the
+     * socket. A request error is answered with its status code; a network error
+     * or a client that stays silent just ends the connection.
+     */
     public void run() {
 
         try {
 
-            socket.setSoTimeout(60000);
+            socket.setSoTimeout(HTTP_TIMEOUT_MS);
 
             HttpRequest request = new HttpRequest(socket.getInputStream());
 
@@ -37,6 +61,7 @@ public class ConnexionHandler implements Runnable{
             response.send(socket.getOutputStream());
 
             if (response.getStatusCode() == 101) {
+                socket.setSoTimeout(WEBSOCKET_TIMEOUT_MS);
                 playWebSocket(request);
             }
             
@@ -61,6 +86,14 @@ public class ConnexionHandler implements Runnable{
         }
     }
 
+    /**
+     * Chooses the response for a request: 501 for a method other than GET/POST,
+     * 404 for an unknown path, 405 (with Allow) for a wrong method on a known path.
+     * Handles /, /play.html (GET: page + session cookie, POST: player name),
+     * /leaderboard.html, /style.css, /ws (WebSocket handshake) and the card images.
+     *
+     * @throws BlackjackServerException 400 for an invalid name or WebSocket handshake
+     */
     private HttpResponse route(HttpRequest request) throws BlackjackServerException {
 
         String methodName = request.getMethodName();
@@ -222,10 +255,15 @@ public class ConnexionHandler implements Runnable{
 
     }
 
+    /** @return the value of the SESSID cookie of the request, or null */
     private String getSession(HttpRequest req) {
         return req.getCookie("SESSID");
     }
 
+    /**
+     * Computes the Sec-WebSocket-Accept value of the handshake:
+     * Base64(SHA-1(client key + GUID)).
+     */
     private String computeAccept(String clientKey) {
 
         clientKey += WEBSOCKET_GUID;
@@ -241,6 +279,7 @@ public class ConnexionHandler implements Runnable{
         }
     }
 
+    /** Sends a response (used for error answers); a network failure is ignored. */
     private void send(HttpResponse response) {
         try {
             response.send(socket.getOutputStream());
@@ -249,6 +288,14 @@ public class ConnexionHandler implements Runnable{
         }
     }
 
+    /**
+     * Game loop over the WebSocket: each message received is a Blackjack Protocol
+     * request, handled by the GameSession of the player's session. Ends when the
+     * game is over (QUIT or no money left: a new game is then prepared) or when the
+     * connection is lost (the game is kept so that it can be resumed).
+     *
+     * @throws IOException if the connection fails, times out or is closed
+     */
     private void playWebSocket(HttpRequest request) throws IOException {
 
         String sessId = getSession(request);

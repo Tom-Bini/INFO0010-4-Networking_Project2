@@ -12,17 +12,22 @@ import java.util.concurrent.Executors;
  * only block its own thread, never the acceptance of new clients.
  */
 public class BlackjackServer {
+
+    /** Message printed when the command line is invalid. */
+    private static final String USAGE = "Usage: java BlackjackServer maxThreads   (maxThreads: positive integer)";
+
     /**
-     * Opens the listening socket and loops forever on accept().
+     * Opens the listening socket and loops forever on accept(); each accepted
+     * connection is given to a thread pool of at most maxThreads threads.
      * The program is stopped with CTRL+C (no shutdown hook is used).
      *
-     * @param args unused (the program is launched without argument)
+     * @param args one argument: maxThreads, the size of the thread pool
      */
     public static void main(String[] args) {
 
         if (args.length != 1 || args[0] == null) {
-            System.out.println("1 non-null argument should be provided");
-            return;
+            System.err.println(USAGE);
+            System.exit(1);
         }
 
         try {
@@ -30,7 +35,8 @@ public class BlackjackServer {
             int maxThreads = Integer.parseInt(args[0]);
 
             if (maxThreads <= 0) {
-                return;
+                System.err.println(USAGE);
+                System.exit(1);
             }
 
             ExecutorService pool = Executors.newFixedThreadPool(maxThreads);
@@ -54,8 +60,8 @@ public class BlackjackServer {
             }
 
         } catch (NumberFormatException e) {
-            System.out.println("Please enter an integer argument");
-            return;
+            System.err.println(USAGE);
+            System.exit(1);
         }
     }
 }

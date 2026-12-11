@@ -11,6 +11,9 @@ import java.util.Map;
  */
 public class Leaderboard {
  
+    /** Bankroll of a new game (a player enters the leaderboard once it changes). */
+    private static final int STARTING_BANKROLL = 100;
+
     /** Number of rows shown on the page. */
     private static final int MAX_ROWS = 10;
  
@@ -33,8 +36,11 @@ public class Leaderboard {
     public static synchronized void record(String sessionId, String name, int bankroll) {
         Entry e = entries.get(sessionId);
         if (e == null) {
+            if (bankroll == STARTING_BANKROLL) {
+                return;   // the player has not played yet: not on the leaderboard
+            }
             e = new Entry();
-            e.best = bankroll;
+            e.best = Math.max(bankroll, STARTING_BANKROLL);
             e.order = counter++;
             entries.put(sessionId, e);
         } else if (bankroll > e.best) {

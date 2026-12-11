@@ -1,23 +1,50 @@
 import java.io.*;
 import java.util.*;
 
+/**
+ * HttpRequest - an HTTP/1.1 request read from a socket: request line, headers
+ * and body (for POST). Everything is read byte by byte from the stream, so
+ * nothing that follows the request is consumed. A malformed request makes the
+ * constructor throw a BlackjackServerException holding the status code to
+ * answer: 400 (bad request), 411 (POST without Content-Length) or 505 (version).
+ */
 public class HttpRequest {
 
+    /** Maximum length of a line (request line or header), in bytes. */
     private static final int LENGTH_LIMIT = 8192;
+    /** Maximum number of header lines. */
     private static final int MAX_HEADER_FIELDS = 256;
+    /** Maximum accepted Content-Length, in bytes. */
     private static final int MAX_BODY_LENGTH = 1024;
+    /** Syntax of the protocol version in the request line. */
     private static final String PROTOCOL_VERSION_REGEX = "HTTP/\\d+\\.\\d+";
+    /** Syntax of a Content-Length value: digits only. */
     private static final String CONTENT_LENGTH_REGEX = "[0-9]{1,9}";
 
+    /** Stream of the client socket. */
     private final InputStream inputStream;
+    /** Method (GET, POST...). */
     private String methodName;
+    /** Path of the resource, without the query string. */
     private String url;
+    /** Part of the URL after '?' (empty if none). */
     private String queryString;
+    /** Protocol version of the request line (only HTTP/1.1 is accepted). */
     private String httpVersion;
+    /** Headers, with the option names in upper case. */
     private Map<String, String> headerOptions;
+    /** Body of the request (empty for a GET). */
     private byte[] body;
 
     
+    /**
+     * Reads and checks a whole request from the stream.
+     *
+     * @param in input stream of the client socket
+     * @throws IOException               if the connection fails or times out
+     * @throws EOFException              if the client closes before the end of the request
+     * @throws BlackjackServerException  if the request is invalid (400, 411, 505)
+     */
     HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
         this.inputStream = in;
         this.headerOptions = new HashMap<>();
@@ -54,6 +81,13 @@ public class HttpRequest {
 
     }
 
+    /**
+     * Reads one line, byte by byte, up to CRLF (a lone LF is tolerated as well,
+     * since some software does not respect the standard).
+     *
+     * @return the line without its terminator
+     * @throws BlackjackServerException 400 if the line is longer than LENGTH_LIMIT
+     */
     private String readLine() throws IOException, EOFException, BlackjackServerException {
         boolean lastWasCR = false;
         ByteArrayOutputStream byteArray = new ByteArrayOutputStream();
@@ -69,23 +103,19 @@ public class HttpRequest {
 
             byteArray.write((int) b);
 
-            if (lastWasCR) {
-                if (b == (byte) '\n') {
-                    String line = byteArray.toString("US-ASCII");
-                    line = line.substring(0, line.length() - 2);
-                    return line;
-                } else {
-                    lastWasCR = false;
-                }
+            if (b == (byte) '\n') {
+                // end of line: CRLF, or a lone LF (tolerated)
+                String line = byteArray.toString("US-ASCII");
+                line = line.substring(0, line.length() - (lastWasCR ? 2 : 1));
+                return line;
             }
 
-            if (b == (byte) '\r') {
-                lastWasCR = true;
-            }
+            lastWasCR = (b == (byte) '\r');
         }
         throw new BlackjackServerException("Line length exceeds " + LENGTH_LIMIT + " bytes", 400);
     }
 
+    /** Checks "METHOD URL HTTP/1.1" and stores the method, the URL and the query string (400 / 505 otherwise). */
     private void readRequestLine(String requestLine) throws BlackjackServerException {
 
         String[] requestLineParts = requestLine.split(" ");
@@ -129,6 +159,7 @@ public class HttpRequest {
         }
     }
 
+    /** Checks a header line "Name: value" and stores it (400 if malformed). */
     private void readHeaderLine(String headerLine) throws BlackjackServerException {
         int index = headerLine.indexOf(":");
 
@@ -150,6 +181,7 @@ public class HttpRequest {
         }
     }
 
+    /** Reads the body: none for a GET; for a POST, Content-Length bytes (411 if absent, 400 if invalid or too big). */
     private void readBody() throws BlackjackServerException, IOException {
         switch (methodName) {
             case "GET":
@@ -201,10 +233,12 @@ public class HttpRequest {
         }
     }
 
+    /** Shortcut to throw a 400 Bad Request error. */
     private static void throwError400(String msg) throws BlackjackServerException {
         throw new BlackjackServerException(msg, 400);
     }
 
+    /** Test helpers: parse a request and compare the outcome with the expected status code or body. */
     private static void test(String requestLine, int expectedCode) {
         test(requestLine, "Host: localhost\r\n", expectedCode);
     }
@@ -246,26 +280,35 @@ public class HttpRequest {
             + expectedCode + ", obtenu " + currentCode);
     }
 
+    /** @return the method of the request */
     public String getMethodName() {
         return this.methodName;
     }
 
+    /** @return the path of the requested resource */
     public String getUrl() {
         return this.url;
     }
 
+    /** @return the query string (without '?'), empty if none */
     public String getQueryString() {
         return this.queryString;
     }
 
+    /** @return the value of a header (name case-insensitive), or null if absent */
     public String getHeaderOptionValue(String optionName) {
         return this.headerOptions.get(optionName.toUpperCase(Locale.ROOT));
     }
 
+    /** @return the body of the request (empty if none) */
     public byte[] getBody() {
         return this.body;
     }
 
+    /**
+     * @param name name of a cookie (e.g. "SESSID")
+     * @return its value in the Cookie header, or null if absent
+     */
     public String getCookie(String name) {
         String cookieHeader = this.headerOptions.get("Cookie".toUpperCase(Locale.ROOT));
 
@@ -289,6 +332,7 @@ public class HttpRequest {
         return null;
     }
 
+    /** Manual tests of the parser: run with "java HttpRequest". */
     public static void main(String[] args) {
         // --- request line (Host ajouté automatiquement) ---
         test("GET /play.html HTTP/1.1", 0);
