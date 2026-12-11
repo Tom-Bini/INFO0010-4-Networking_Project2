@@ -6,15 +6,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- * Pages - the content served by the server: play.html and style.css (read once from
- * disk, then kept in memory) and the card images read from the cards folder.
- * Files are read relative to the directory the server is started from.
+ * Pages - the content served by the server: the play.html and leaderboard.html
+ * templates, style.css and the Base64 logo (read once from disk, then kept in
+ * memory), and the card images read from the cards folder on each request.
+ * Files are only read, relative to the directory the server is started from.
  */
 public class Pages {
 
-    /** play.html template and logo (Base64), read once on first use. */
+    /** play.html template, read once on first use. */
     private static String template = null;
+    /** leaderboard.html template, read once on first use. */
     private static String leaderboardTemplate = null;
+    /** logo.png encoded in Base64, inserted in the pages as a data: URI. */
     private static String logoBase64 = null;
 
     /**
@@ -95,10 +98,15 @@ public class Pages {
      * matching the pattern are accepted, so no other file can ever be read.
      */
     public static byte[] cardImage(String url) {
-        if (url == null || !url.matches("/([2-9TJQKA][CDHS]|Back)\\.png")) {
+        if (!isCardUrl(url)) {
             return null;
         }
         return readFile(new File("cards" + url));
+    }
+
+    /** @return true if the URL names one of the 53 card images ("/AS.png" ... "/Back.png") */
+    public static boolean isCardUrl(String url) {
+        return url != null && url.matches("/([2-9TJQKA][CDHS]|Back)\\.png");
     }
 
     private static byte[] readFile(File f) {

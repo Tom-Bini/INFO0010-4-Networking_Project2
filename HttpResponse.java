@@ -1,6 +1,7 @@
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.LinkedHashMap;
 
@@ -27,6 +28,7 @@ public class HttpResponse {
      * Builds a response. Content-Length (or Transfer-Encoding: chunked) and
      * Connection: close are added here; a 101 or 303 without body gets neither
      * Content-Length nor chunking, and a 101 keeps its own Connection: Upgrade.
+     * An error (4xx, 5xx) without body gets a one-line text/plain body.
      *
      * @param statusCode    HTTP status code
      * @param headerOptions extra headers (may be null); copied, never modified
@@ -73,6 +75,12 @@ public class HttpResponse {
             if (entry.getKey().equalsIgnoreCase("Transfer-Encoding")) {
                 throw new IllegalArgumentException("Transfer-Encoding header already present, must be avoided");
             }
+        }
+
+        // an error without body gets a short text, so that a browser shows something readable
+        if (this.statusCode >= 400 && this.body.length == 0) {
+            this.body = (this.statusCode + " " + readStatusCode(this.statusCode) + "\n").getBytes(StandardCharsets.US_ASCII);
+            this.headerOptions.putIfAbsent("Content-Type", "text/plain; charset=US-ASCII");
         }
 
         if (!(this.body.length == 0 && (this.statusCode == 101 || this.statusCode == 303))) {
@@ -204,6 +212,15 @@ public class HttpResponse {
 
         test("body null", new HttpResponse(200, h, null, false),
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+
+        test("404 text body", new HttpResponse(404, null, null, false),
+            "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=US-ASCII\r\nContent-Length: 14\r\nConnection: close\r\n\r\n404 Not Found\n");
+
+        test("chunked 130 bytes", new HttpResponse(200, null, "a".repeat(130).getBytes("UTF-8"), true),
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n80\r\n" + "a".repeat(128) + "\r\n2\r\naa\r\n0\r\n\r\n");
+
+        test("303 redirect", new HttpResponse(303, Map.of("Location", "/play.html"), null, false),
+            "HTTP/1.1 303 See Other\r\nLocation: /play.html\r\nConnection: close\r\n\r\n");
     }
     
 }

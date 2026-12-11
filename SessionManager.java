@@ -44,7 +44,7 @@ public class SessionManager {
         session.entrySet().removeIf(entry -> entry.getValue().isExpired(now));
 
         String newId = UUID.randomUUID().toString();
-        Session newSession = new Session(newId);
+        Session newSession = new Session(newId, now);
         session.put(newId, newSession);
         
         return newSession;

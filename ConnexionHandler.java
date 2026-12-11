@@ -6,82 +6,90 @@ import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Base64;
+import java.util.concurrent.ExecutorService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 /**
- * ConnexionHandler - job executed by a thread of the pool for ONE connection.
- * It reads one HTTP request, routes it, sends the response and closes the
- * socket. After a successful WebSocket handshake (101), the same thread stays
- * on the connection to play the game until the player leaves.
+ * ConnexionHandler - job executed by a thread of the HTTP pool for ONE connection.
+ * It reads one HTTP request, routes it, sends the response and closes the socket.
+ *
+ * After a successful WebSocket handshake (101), the socket is NOT closed: the
+ * game loop over the WebSocket is submitted to the WebSocket pool and this HTTP
+ * thread is released at once, ready for the next request.
  */
-public class ConnexionHandler implements Runnable{
+public class ConnexionHandler implements Runnable {
 
     /** Constant of RFC 6455 appended to the client key to compute Sec-WebSocket-Accept. */
     private static final String WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-    /** Maximum silence while reading an HTTP request (frees the thread of a client that sends nothing). */
+    /** Maximum time to receive a whole HTTP request (frees the thread of a silent or very slow client). */
     private static final int HTTP_TIMEOUT_MS = 15000;
 
-    /** Maximum silence of a player on the WebSocket: the lifetime of a session (10 minutes). */
-    private static final int WEBSOCKET_TIMEOUT_MS = 10 * 60 * 1000;
+    /**
+     * Maximum silence of a player on the WebSocket. An idle WebSocket is closed to
+     * free its thread; the page reconnects by itself at the player's next action
+     * and resumes the round with STATUS (the game state is kept in the session).
+     */
+    private static final int WEBSOCKET_IDLE_TIMEOUT_MS = 60 * 1000;
 
     /** Socket of the client connection. */
-    Socket socket;
+    private final Socket socket;
     /** Sessions shared by all the threads. */
-    SessionManager sessionManager;
+    private final SessionManager sessionManager;
+    /** Pool that runs the game loops once a WebSocket is open. */
+    private final ExecutorService webSocketPool;
+    /** Session of the client, set by route() for a WebSocket handshake. */
+    private Session webSocketSession = null;
 
     /**
-     * @param s  accepted socket of the client
-     * @param sm table of sessions shared with the other handlers
+     * @param s             accepted socket of the client
+     * @param sm            table of sessions shared with the other handlers
+     * @param webSocketPool pool to which open WebSockets are handed over
      */
-    ConnexionHandler(Socket s, SessionManager sm) {
-
-       this.socket = s;
-       this.sessionManager = sm;
-
+    ConnexionHandler(Socket s, SessionManager sm, ExecutorService webSocketPool) {
+        this.socket = s;
+        this.sessionManager = sm;
+        this.webSocketPool = webSocketPool;
     }
 
     /**
      * Handles the connection: reads the request, answers it, then closes the
-     * socket. A request error is answered with its status code; a network error
-     * or a client that stays silent just ends the connection.
+     * socket (unless it became a WebSocket). A request error is answered with
+     * its status code; a network error or a too slow client just ends the connection.
      */
     public void run() {
+
+        boolean handedOver = false; // true once the socket belongs to the WebSocket pool
 
         try {
 
             socket.setSoTimeout(HTTP_TIMEOUT_MS);
 
-            HttpRequest request = new HttpRequest(socket.getInputStream());
+            HttpRequest request = new HttpRequest(socket.getInputStream(), System.currentTimeMillis() + HTTP_TIMEOUT_MS);
 
             HttpResponse response = route(request);
 
             response.send(socket.getOutputStream());
 
             if (response.getStatusCode() == 101) {
-                socket.setSoTimeout(WEBSOCKET_TIMEOUT_MS);
-                playWebSocket(request);
+                final Session session = webSocketSession;
+                webSocketPool.execute(() -> playWebSocket(session));
+                handedOver = true;
             }
-            
 
         } catch (BlackjackServerException e) {
             send(new HttpResponse(e.getErrorCode(), null, null, false));
         } catch (EOFException e) {
-            //no answer
+            // client closed the connection before the end of its request: no answer
         } catch (SocketTimeoutException e) {
-            //no answer
+            // client too slow: the connection is dropped to free the thread
         } catch (IOException e) {
-            //network error, no answer
+            // network error: no answer possible
         } finally {
-
-            try {
-
-                socket.close();
-
-            } catch (Exception e) {
-
+            if (!handedOver) {
+                close();
             }
         }
     }
@@ -92,7 +100,7 @@ public class ConnexionHandler implements Runnable{
      * Handles /, /play.html (GET: page + session cookie, POST: player name),
      * /leaderboard.html, /style.css, /ws (WebSocket handshake) and the card images.
      *
-     * @throws BlackjackServerException 400 for an invalid name or WebSocket handshake
+     * @throws BlackjackServerException 400 for an invalid form or WebSocket handshake
      */
     private HttpResponse route(HttpRequest request) throws BlackjackServerException {
 
@@ -102,83 +110,30 @@ public class ConnexionHandler implements Runnable{
         byte[] body = new byte[0];
         int statusCode = 200;
         boolean chunked = false;
-        Session session = null;
-        String sessId;
 
-        switch (methodName) {
-            case "GET":
-                
-                break;
-
-            case "POST":
-
-                break;
-        
-            default:
-                statusCode = 501;
-                return new HttpResponse(statusCode, headerOptions, body, chunked);
+        if (!methodName.equals("GET") && !methodName.equals("POST")) {
+            return new HttpResponse(501, headerOptions, body, chunked);
         }
 
         switch (url) {
             case "/play.html":
                 if (methodName.equals("POST")) {
 
-                    sessId = getSession(request);
-                    session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
-
-                    if (sessId != null && !session.getId().equals(sessId)) {
-                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
-                    } else if (sessId == null) {
-                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
-                    }
+                    String name = readNameField(request.getBody()); // 400 if the form is invalid
+                    Session session = resolveSession(request, headerOptions);
+                    session.setName(name);
+                    Leaderboard.rename(session.getId(), name);
 
                     statusCode = 303;
                     headerOptions.put("Location", "/play.html");
 
-                    byte[] requestBody = request.getBody();
-                    String bodyText = new String(requestBody, StandardCharsets.UTF_8);
-                    int indexEqual = bodyText.indexOf("=");
-
-                    if (indexEqual > 0 && bodyText.substring(0, indexEqual).equals("name")) {
-                        String name;
-                        try {
-
-                            name = URLDecoder.decode(bodyText.substring(indexEqual + 1), StandardCharsets.UTF_8).trim();
-
-                        } catch (IllegalArgumentException e) {
-                            throw new BlackjackServerException("Invalid encoding", 400);
-                        }
-
-                        if (name.isEmpty() || name.length() > 20) {
-                            throw new BlackjackServerException("Invalid name", 400);
-                        }
-
-                        session.setName(name);
-                        Leaderboard.rename(session.getId(), name);
-                    }
-                    
-                } else if (methodName.equals("GET")) {
-
-                    sessId = getSession(request);
-                    session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
-
-                    if (sessId != null && !session.getId().equals(sessId)) {
-                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
-                    } else if (sessId == null) {
-                        headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=600");
-                    }
-
-                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
-                    body = Pages.playPage(session.getName()).getBytes(StandardCharsets.UTF_8);
-                    chunked = true;
-
                 } else {
 
-                    statusCode = 405;
-                    headerOptions.put("Allow", "GET, POST");
-
+                    Session session = resolveSession(request, headerOptions);
+                    headerOptions.put("Content-Type", "text/html; charset=UTF-8");
+                    body = Pages.playPage(session.getName()).getBytes(StandardCharsets.UTF_8);
+                    chunked = true; // play.html is sent in chunks of at most 128 bytes
                 }
-
                 break;
 
             case "/":
@@ -189,7 +144,6 @@ public class ConnexionHandler implements Runnable{
                     statusCode = 405;
                     headerOptions.put("Allow", "GET");
                 }
-                
                 break;
 
             case "/leaderboard.html":
@@ -219,18 +173,33 @@ public class ConnexionHandler implements Runnable{
 
             case "/ws":
                 if (methodName.equals("GET")) {
-                    
-                    if (!"websocket".equalsIgnoreCase(request.getHeaderOptionValue("Upgrade"))) { throw new BlackjackServerException("'Upgrade' field not equal to 'websocket'", 400); }
-                    if (request.getHeaderOptionValue("Connection") == null || !request.getHeaderOptionValue("Connection").toLowerCase().contains("upgrade")) { throw new BlackjackServerException("'Connection' field not equal to 'upgrade'", 400); }
-                    if (!"13".equals(request.getHeaderOptionValue("Sec-WebSocket-Version"))) { throw new BlackjackServerException("'Sec-WebSocket-Version' field not equal to '13'", 400); }
-                    if (request.getHeaderOptionValue("Sec-WebSocket-Key") == null || request.getHeaderOptionValue("Sec-WebSocket-Key").isEmpty()) { throw new BlackjackServerException("'Sec-WebSocket-Key' field not found in the request", 400); }
-                    
-                    String acceptKey = computeAccept(request.getHeaderOptionValue("Sec-WebSocket-Key"));
+
+                    String upgrade = request.getHeaderOptionValue("Upgrade");
+                    String connection = request.getHeaderOptionValue("Connection");
+                    String version = request.getHeaderOptionValue("Sec-WebSocket-Version");
+                    String key = request.getHeaderOptionValue("Sec-WebSocket-Key");
+
+                    if (!"websocket".equalsIgnoreCase(upgrade)) {
+                        throw new BlackjackServerException("'Upgrade' field not equal to 'websocket'", 400);
+                    }
+                    if (connection == null || !connection.toLowerCase().contains("upgrade")) {
+                        throw new BlackjackServerException("'Connection' field does not contain 'upgrade'", 400);
+                    }
+                    if (!"13".equals(version)) {
+                        throw new BlackjackServerException("'Sec-WebSocket-Version' field not equal to '13'", 400);
+                    }
+                    if (key == null || key.isEmpty()) {
+                        throw new BlackjackServerException("'Sec-WebSocket-Key' field not found in the request", 400);
+                    }
+
+                    // The session is resolved here, so that a client whose cookie has
+                    // expired receives its new cookie with the 101 response.
+                    webSocketSession = resolveSession(request, headerOptions);
 
                     statusCode = 101;
                     headerOptions.put("Upgrade", "websocket");
                     headerOptions.put("Connection", "Upgrade");
-                    headerOptions.put("Sec-WebSocket-Accept", acceptKey);
+                    headerOptions.put("Sec-WebSocket-Accept", computeAccept(key));
 
                 } else {
                     statusCode = 405;
@@ -239,41 +208,95 @@ public class ConnexionHandler implements Runnable{
                 break;
 
             default:
-                byte[] card = methodName.equals("GET") ? Pages.cardImage(url) : null;
-
-                if (card != null) {
-                    headerOptions.put("Content-Type", "image/png");
-                    body = card;
-                } else {
+                if (!Pages.isCardUrl(url)) {
                     statusCode = 404;
+                } else if (!methodName.equals("GET")) {
+                    statusCode = 405;
+                    headerOptions.put("Allow", "GET");
+                } else {
+                    byte[] card = Pages.cardImage(url);
+                    if (card == null) {
+                        statusCode = 404;
+                    } else {
+                        headerOptions.put("Content-Type", "image/png");
+                        body = card;
+                    }
                 }
-
                 break;
         }
 
         return new HttpResponse(statusCode, headerOptions, body, chunked);
-
     }
 
-    /** @return the value of the SESSID cookie of the request, or null */
-    private String getSession(HttpRequest req) {
-        return req.getCookie("SESSID");
+    /**
+     * Finds the session of the client from its SESSID cookie, or creates a new
+     * one (no cookie, unknown id or expired session). For a new session, the
+     * Set-Cookie header is added to the response; it lives 10 minutes, like the session,
+     * and is HttpOnly (the page script never needs to read it).
+     */
+    private Session resolveSession(HttpRequest request, Map<String, String> headerOptions) {
+        String sessId = request.getCookie("SESSID");
+        Session session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
+
+        if (!session.getId().equals(sessId)) {
+            long maxAge = Session.TIMEOUT_DURATION / 1000;
+            headerOptions.put("Set-Cookie", "SESSID=" + session.getId() + "; path=/; Max-Age=" + maxAge + "; HttpOnly");
+        }
+        return session;
+    }
+
+    /**
+     * Reads the form sent by the POST: an urlencoded body "name=value" (other
+     * fields are ignored). The name is trimmed and must contain 1 to 20 printable characters.
+     *
+     * @return the decoded name
+     * @throws BlackjackServerException 400 if the body is not a valid form with exactly one name field
+     */
+    private static String readNameField(byte[] requestBody) throws BlackjackServerException {
+        String bodyText = new String(requestBody, StandardCharsets.UTF_8);
+        String name = null;
+
+        for (String field : bodyText.split("&", -1)) {
+            int indexEqual = field.indexOf('=');
+            if (indexEqual <= 0) {
+                throw new BlackjackServerException("Invalid form field: " + field, 400);
+            }
+            String fieldName = decode(field.substring(0, indexEqual));
+            if (fieldName.equals("name")) {
+                if (name != null) {
+                    throw new BlackjackServerException("Two name fields", 400);
+                }
+                name = decode(field.substring(indexEqual + 1)).trim();
+            }
+        }
+
+        if (name == null) {
+            throw new BlackjackServerException("No name field", 400);
+        }
+        if (name.isEmpty() || name.length() > 20 || !name.matches("[^\\p{Cntrl}]+")) {
+            throw new BlackjackServerException("Invalid name", 400);
+        }
+        return name;
+    }
+
+    /** Decodes one urlencoded value (400 if the %XX escapes are invalid). */
+    private static String decode(String s) throws BlackjackServerException {
+        try {
+            return URLDecoder.decode(s, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            throw new BlackjackServerException("Invalid encoding", 400);
+        }
     }
 
     /**
      * Computes the Sec-WebSocket-Accept value of the handshake:
      * Base64(SHA-1(client key + GUID)).
      */
-    private String computeAccept(String clientKey) {
-
-        clientKey += WEBSOCKET_GUID;
-
+    private static String computeAccept(String clientKey) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-1");
-            byte[] hashBytes = md.digest(clientKey.getBytes(StandardCharsets.UTF_8));
-
+            byte[] hashBytes = md.digest((clientKey + WEBSOCKET_GUID).getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(hashBytes);
-
         } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException("SHA-1 algorithm not found");
         }
@@ -284,39 +307,64 @@ public class ConnexionHandler implements Runnable{
         try {
             response.send(socket.getOutputStream());
         } catch (IOException e) {
+            // the client is gone: nothing to do
+        }
+    }
 
+    /** Closes the socket, ignoring errors. */
+    private void close() {
+        try {
+            socket.close();
+        } catch (IOException e) {
+            // already closed
         }
     }
 
     /**
-     * Game loop over the WebSocket: each message received is a Blackjack Protocol
-     * request, handled by the GameSession of the player's session. Ends when the
-     * game is over (QUIT or no money left: a new game is then prepared) or when the
-     * connection is lost (the game is kept so that it can be resumed).
+     * Game loop over the WebSocket, run by a thread of the WebSocket pool. Each
+     * message received is a Blackjack Protocol request, handled by the GameSession
+     * of the player's session, and the answer is sent back.
      *
-     * @throws IOException if the connection fails, times out or is closed
+     * The loop ends when the game is over (GAME OVER or QUIT: a new game is then
+     * prepared for the session), when the session expires, when the player stays
+     * idle too long, or when the connection is lost. In the last cases the game
+     * is kept, so that the page can reconnect and resume it with STATUS.
      */
-    private void playWebSocket(HttpRequest request) throws IOException {
+    private void playWebSocket(Session session) {
+        try {
+            WebSocket ws = new WebSocket(socket);
+            GameSession game = session.getGame();
 
-        String sessId = getSession(request);
-        Session session = sessionManager.getOrCreate(sessId, System.currentTimeMillis());
+            while (game.isRunning()) {
 
-        GameSession game = session.getGame();
+                // never wait past the expiration of the session (10 min after its creation)
+                long remaining = session.remainingTime(System.currentTimeMillis());
+                if (remaining <= 0) {
+                    break;
+                }
+                socket.setSoTimeout((int) Math.min(WEBSOCKET_IDLE_TIMEOUT_MS, remaining));
 
-        WebSocket ws = new WebSocket(socket);
+                String msg = ws.receive();
+                String answer = game.handle(msg);
 
-        while (game.isRunning()) {
-            String msg = ws.receive();
-            String answer = game.handle(msg);
+                if (answer != null) {
+                    ws.send(answer);
+                }
 
-            if (answer != null) {
-                ws.send(answer);
+                long best = game.getBestBankroll();
+                if (best >= 0) { // at least one round has been settled
+                    Leaderboard.record(session.getId(), session.getName(), best);
+                }
             }
 
-            Leaderboard.record(session.getId(), session.getName(), game.getBankroll());
+            if (!game.isRunning()) {
+                session.replaceGame(game); // GAME OVER or QUIT: next connection starts a new game
+            }
 
+        } catch (IOException e) {
+            // idle timeout, closed tab or close frame: the game stays in the session
+        } finally {
+            close();
         }
-
-        session.newGame();
     }
 }

@@ -1,4 +1,7 @@
 import java.io.*;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.*;
 
 /**
@@ -7,6 +10,8 @@ import java.util.*;
  * nothing that follows the request is consumed. A malformed request makes the
  * constructor throw a BlackjackServerException holding the status code to
  * answer: 400 (bad request), 411 (POST without Content-Length) or 505 (version).
+ * A deadline bounds the time to receive the whole request, so that a client
+ * sending one byte now and then cannot keep a thread of the pool forever.
  */
 public class HttpRequest {
 
@@ -35,18 +40,27 @@ public class HttpRequest {
     private Map<String, String> headerOptions;
     /** Body of the request (empty for a GET). */
     private byte[] body;
+    /** Time (in ms) after which reading the request is abandoned. */
+    private final long deadline;
 
     
+    /** Reads a request without time limit (used by the tests of main()). */
+    HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
+        this(in, Long.MAX_VALUE);
+    }
+
     /**
      * Reads and checks a whole request from the stream.
      *
-     * @param in input stream of the client socket
+     * @param in       input stream of the client socket
+     * @param deadline time (System.currentTimeMillis()) before which the request must be received
      * @throws IOException               if the connection fails or times out
      * @throws EOFException              if the client closes before the end of the request
      * @throws BlackjackServerException  if the request is invalid (400, 411, 505)
      */
-    HttpRequest(InputStream in) throws IOException, EOFException, BlackjackServerException {
+    HttpRequest(InputStream in, long deadline) throws IOException, EOFException, BlackjackServerException {
         this.inputStream = in;
+        this.deadline = deadline;
         this.headerOptions = new HashMap<>();
 
         String requestLine = this.readLine();
@@ -99,6 +113,8 @@ public class HttpRequest {
                 throw new EOFException("Read of the inputStream unexpectedly aborted");
             }
 
+            checkDeadline();
+
             byte b = (byte) temp;
 
             byteArray.write((int) b);
@@ -113,6 +129,13 @@ public class HttpRequest {
             lastWasCR = (b == (byte) '\r');
         }
         throw new BlackjackServerException("Line length exceeds " + LENGTH_LIMIT + " bytes", 400);
+    }
+
+    /** Throws a SocketTimeoutException once the deadline of the request is passed. */
+    private void checkDeadline() throws SocketTimeoutException {
+        if (System.currentTimeMillis() > deadline) {
+            throw new SocketTimeoutException("Request not received in time");
+        }
     }
 
     /** Checks "METHOD URL HTTP/1.1" and stores the method, the URL and the query string (400 / 505 otherwise). */
@@ -132,6 +155,17 @@ public class HttpRequest {
 
         methodName = requestLineParts[0];
         url = requestLineParts[1];
+
+        // absolute-form "http://host:port/path?query" (RFC 7230, 5.3.2): keep only path and query
+        if (url.regionMatches(true, 0, "http://", 0, 7)) {
+            try {
+                URI uri = new URI(url);
+                String path = (uri.getRawPath() == null || uri.getRawPath().isEmpty()) ? "/" : uri.getRawPath();
+                url = (uri.getRawQuery() == null) ? path : path + "?" + uri.getRawQuery();
+            } catch (URISyntaxException e) {
+                throwError400(requestLine);
+            }
+        }
 
         if (!url.startsWith("/")) {
             throwError400(requestLine);
@@ -185,11 +219,12 @@ public class HttpRequest {
     private void readBody() throws BlackjackServerException, IOException {
         switch (methodName) {
             case "GET":
-                if (!headerOptions.containsKey("CONTENT-LENGTH")) {
-                    body = new byte[0];
-                } else {
-                    throwError400("GET method contains content-length field");
+                // a GET has no body: only an absent or null Content-Length is accepted
+                String getLength = headerOptions.get("CONTENT-LENGTH");
+                if (getLength != null && !getLength.equals("0")) {
+                    throwError400("GET method with a body");
                 }
+                body = new byte[0];
                 break;
 
             case "POST":
@@ -220,6 +255,7 @@ public class HttpRequest {
                             }
 
                             b += bytesReceived;
+                            checkDeadline();
                         }
 
                     }
@@ -346,6 +382,9 @@ public class HttpRequest {
         test("GET  HTTP/1.1", 400);
         test(" /a HTTP/1.1", 400);
         test("GET play.html HTTP/1.1", 400);
+        test("GET http://localhost:8014/play.html HTTP/1.1", 0);   // absolute-form
+        test("GET http://localhost:8014 HTTP/1.1", 0);
+        test("GET http://local host/ HTTP/1.1", 400);
 
         // --- headers ---
         String r = "GET / HTTP/1.1";
@@ -380,6 +419,7 @@ public class HttpRequest {
         testRaw(P + "Content-Length: 1024\r\n\r\n" + "a".repeat(1024), 0);   // pile à la limite
         testRaw(P + "Content-Length: 1025\r\n\r\n" + "a".repeat(1025), 400); // juste au-dessus
         testRaw("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhello", 400);
+        testRaw("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n", 0);
 
         testBody(P + "Content-Length: 5\r\n\r\nhello", "hello", 0);
         testBody(P + "Content-Length: 0\r\n\r\n", "", 0);

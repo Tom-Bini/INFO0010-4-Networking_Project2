@@ -1,14 +1,17 @@
-import java.util.Date;
-
 /**
  * Session - what the server remembers about one player between two HTTP
  * requests: the game state and the player name. A session is identified by a
- * random id sent to the browser in the SESSID cookie, and is valid for 10 minutes.
+ * random id sent to the browser in the SESSID cookie, and is valid for 10
+ * minutes after its creation (the Max-Age of the cookie).
+ *
+ * A session can be used by several threads at once (e.g. the page and the
+ * WebSocket of the same player), so its mutable fields are only accessed
+ * through synchronized methods.
  */
 public class Session {
 
     /** Lifetime of a session (10 minutes after its creation, as the cookie's Max-Age). */
-    static final long TIMEOUT_DURATION = 10 * 60 * 1000; //min * s/min * ms/s
+    static final long TIMEOUT_DURATION = 10 * 60 * 1000; // min * s/min * ms/s
 
     /** Random identifier sent to the client in the SESSID cookie. */
     private final String id;
@@ -23,14 +26,13 @@ public class Session {
      * Creates a session with a new game (shuffled deck, bankroll of 100) and no name.
      *
      * @param sessionId random identifier of the session
+     * @param now       creation time in milliseconds
      */
-    Session(String sessionId) {
-
-        this.timestamp = new Date().getTime();
+    Session(String sessionId, long now) {
+        this.timestamp = now;
         this.id = sessionId;
         this.game = new GameSession();
         this.name = "";
-
     }
 
     /**
@@ -38,31 +40,47 @@ public class Session {
      * @return true if the session is older than TIMEOUT_DURATION
      */
     public boolean isExpired(long now) {
-        return now > timestamp + TIMEOUT_DURATION;
+        return remainingTime(now) <= 0;
     }
 
-    /** Sets the player name. Synchronized: sessions are shared between threads. */
-    synchronized public void setName(String n) {
+    /**
+     * @param now current time in milliseconds
+     * @return milliseconds left before the session expires (0 or less if expired)
+     */
+    public long remainingTime(long now) {
+        return timestamp + TIMEOUT_DURATION - now;
+    }
+
+    /** Sets the player name. */
+    public synchronized void setName(String n) {
         this.name = n;
     }
 
     /** @return the player name (empty string if none was set) */
-    synchronized public String getName() {
+    public synchronized String getName() {
         return this.name;
     }
 
-    /** @return the session id */
+    /** @return the session id (immutable) */
     public String getId() {
         return this.id;
     }
 
-    /** @return the game of this player */
-    public GameSession getGame() {
+    /** @return the current game of this player */
+    public synchronized GameSession getGame() {
         return this.game;
     }
 
-    /** Replaces the (finished) game by a new one: new deck, bankroll back to 100. */
-    public void newGame() {
-        this.game = new GameSession();
+    /**
+     * Replaces a finished game by a new one (new deck, bankroll back to 100).
+     * Nothing is done if the game was already replaced by another thread (two
+     * tabs of the same player ending the same game), so it is replaced only once.
+     *
+     * @param finished the game that has just ended
+     */
+    public synchronized void replaceGame(GameSession finished) {
+        if (this.game == finished) {
+            this.game = new GameSession();
+        }
     }
 }
