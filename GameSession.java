@@ -22,8 +22,8 @@ public class GameSession {
     private String response;
     /** Chips of the player. The bet is deducted when a round starts. */
     private long bankroll = STARTING_BANKROLL;
-    /** Best bankroll after a settled round, -1 while no round has been settled. */
-    private long bestBankroll = -1;
+    /** Number of rounds settled in this game. */
+    private long settledRounds = 0;
     /** True between a successful BET and the settlement of the round. */
     private boolean roundInProgress = false;
     /** The 52-card deck of this game (never reshuffled). */
@@ -78,8 +78,8 @@ public class GameSession {
     /** @return the current bankroll (the bet of a round in progress is already deducted) */
     public synchronized long getBankroll() { return bankroll; }
 
-    /** @return the best bankroll reached after a settled round, or -1 if no round was settled */
-    public synchronized long getBestBankroll() { return bestBankroll; }
+    /** @return the number of rounds settled in this game (used to update the leaderboard) */
+    public synchronized long getSettledRounds() { return settledRounds; }
 
     /** Stores the response: the lines joined with CRLF. */
     private void send(String... lines) {
@@ -251,13 +251,13 @@ public class GameSession {
     }
 
     /**
-     * Ends a settled round: records the best bankroll, then sends the reply,
+     * Ends a settled round: counts it, then sends the reply,
      * completed by "GAME OVER" and "BANKROLL amount" if the game is over
      * (bankroll at zero, or fewer than 4 cards left for a new round).
      */
     private void endRound(ArrayList<String> reply) {
         roundInProgress = false;
-        bestBankroll = Math.max(bestBankroll, bankroll);
+        settledRounds++;
 
         if (bankroll <= 0 || deck.numberCard() < 4) {
             reply.add("GAME OVER");
@@ -288,3 +288,4 @@ public class GameSession {
         running = false;
     }
 }
+ 

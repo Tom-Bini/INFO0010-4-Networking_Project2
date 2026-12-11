@@ -20,7 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
+ 
 /**
  * ServerTests - all the tests of the project in one program.
  *
@@ -40,23 +40,23 @@ import java.util.regex.Pattern;
  * Every check prints [OK] or [FAIL]; the exit code is 1 if a check failed.
  */
 public class ServerTests {
-
+ 
     private static final String HOST = "localhost";
     private static final int PORT = 8014;
     private static final String H = "Host: " + HOST + ":" + PORT + "\r\n";
-
+ 
     private static int passed = 0;
     private static int failed = 0;
     private static final Random RND = new Random();
-
+ 
     public static void main(String[] args) throws Exception {
         String mode = args.length > 0 ? args[0] : "offline";
-
+ 
         section("Offline tests");
         unitTests();
         sessionExpiry();
         leaderboardOrder();
-
+ 
         if (mode.equals("server") || mode.equals("slow")) {
             section("HTTP");
             httpStatusCodes();
@@ -75,17 +75,17 @@ public class ServerTests {
             section("Slow tests (timeouts and flood)");
             slowTests();
         }
-
+ 
         System.out.println("\n" + passed + " checks passed, " + failed + " failed");
         System.exit(failed == 0 ? 0 : 1);
     }
-
+ 
     // ------------------------------------------------------------------ helpers
-
+ 
     private static void section(String title) {
         System.out.println("\n== " + title);
     }
-
+ 
     /** Records and prints the result of one check. */
     private static void check(boolean ok, String name, String detail) {
         if (ok) {
@@ -96,11 +96,11 @@ public class ServerTests {
             System.out.println("[FAIL] " + name + "  -> " + detail);
         }
     }
-
+ 
     private static void check(boolean ok, String name) {
         check(ok, name, "");
     }
-
+ 
     /**
      * Sends raw bytes on a new connection and reads everything until the server
      * closes it (or until the timeout).
@@ -127,17 +127,17 @@ public class ServerTests {
             return out.toString(StandardCharsets.ISO_8859_1);
         }
     }
-
+ 
     static String raw(String request) throws IOException {
         return raw(request.getBytes(StandardCharsets.ISO_8859_1), 5000);
     }
-
+ 
     /** @return the status code of a response, -1 if there is none */
     static int status(String response) {
         Matcher m = Pattern.compile("^HTTP/1\\.1 (\\d{3}) ").matcher(response);
         return m.find() ? Integer.parseInt(m.group(1)) : -1;
     }
-
+ 
     /** @return the value of a response header, or null */
     static String header(String response, String name) {
         String head = response.split("\r\n\r\n", 2)[0];
@@ -148,18 +148,18 @@ public class ServerTests {
         }
         return null;
     }
-
+ 
     /** @return the session id set by a response, or null */
     static String cookie(String response) {
         Matcher m = Pattern.compile("SESSID=([^;\r\n]+)").matcher(response);
         return m.find() ? m.group(1) : null;
     }
-
+ 
     /** GET /play.html without cookie: creates a new session. */
     static String newSession() throws IOException {
         return cookie(raw("GET /play.html HTTP/1.1\r\n" + H + "\r\n"));
     }
-
+ 
     /** POST of the name form (body in UTF-8). */
     static String postName(String sid, String name) throws IOException {
         byte[] body = ("name=" + URLEncoder.encode(name, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
@@ -170,7 +170,7 @@ public class ServerTests {
         req.write(body);
         return raw(req.toByteArray(), 5000);
     }
-
+ 
     /** GET of a page decoded as UTF-8 (chunked bodies are decoded). */
     static String page(String path, String sid) throws IOException {
         String r = raw("GET " + path + " HTTP/1.1\r\n" + H + (sid == null ? "" : "Cookie: SESSID=" + sid + "\r\n") + "\r\n");
@@ -180,7 +180,7 @@ public class ServerTests {
         }
         return new String(body.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
     }
-
+ 
     /** Result of the decoding of a chunked body. */
     static class Dechunked {
         String text = "";
@@ -188,7 +188,7 @@ public class ServerTests {
         int maxChunk = 0;
         boolean wellFormed = true;
     }
-
+ 
     static Dechunked dechunk(String body) {
         Dechunked d = new Dechunked();
         StringBuilder sb = new StringBuilder();
@@ -210,18 +210,18 @@ public class ServerTests {
         d.text = sb.toString();
         return d;
     }
-
+ 
     /** Minimal WebSocket client: handshake, masked text frames, unmasked server frames. */
     static class Ws implements AutoCloseable {
         final Socket s;
         final InputStream in;
         final OutputStream out;
         final String handshake;
-
+ 
         Ws(String sid) throws Exception {
             this(sid, null);
         }
-
+ 
         Ws(String sid, String origin) throws Exception {
             s = new Socket(HOST, PORT);
             s.setSoTimeout(5000);
@@ -249,13 +249,13 @@ public class ServerTests {
                 }
             }
         }
-
+ 
         /** Sends raw frame bytes (used by the attacks). */
         void sendRaw(byte[] frame) throws IOException {
             out.write(frame);
             out.flush();
         }
-
+ 
         /** Sends one masked text frame. */
         void send(String msg) throws IOException {
             byte[] p = msg.getBytes(StandardCharsets.UTF_8);
@@ -276,7 +276,7 @@ public class ServerTests {
             }
             sendRaw(f.toByteArray());
         }
-
+ 
         private byte[] read(int n) throws IOException {
             byte[] b = new byte[n];
             int done = 0;
@@ -287,7 +287,7 @@ public class ServerTests {
             }
             return b;
         }
-
+ 
         /** Receives one text frame from the server. @throws EOFException if the server closed */
         String recv() throws IOException {
             byte[] h = read(2);
@@ -298,12 +298,12 @@ public class ServerTests {
             }
             return new String(read(len), StandardCharsets.UTF_8);
         }
-
+ 
         String req(String msg) throws IOException {
             send(msg);
             return recv();
         }
-
+ 
         /** @return true if the server closes the connection (or sends nothing) within the timeout */
         boolean closedByServer() {
             try {
@@ -312,14 +312,14 @@ public class ServerTests {
                 return true;
             }
         }
-
+ 
         public void close() throws IOException {
             s.close();
         }
     }
-
+ 
     // ------------------------------------------------------------------ offline tests
-
+ 
     /** Runs the main() of HttpRequest and HttpResponse and counts their OK / ECHEC lines. */
     static void unitTests() throws Exception {
         for (String cls : new String[] {"HttpRequest", "HttpResponse"}) {
@@ -340,7 +340,7 @@ public class ServerTests {
             check(!outText.contains("ECHEC") && ok > 0, "unit tests of " + cls + " (" + ok + " cases)", outText);
         }
     }
-
+ 
     /** Session lifetime of 10 minutes, checked with simulated times. */
     static void sessionExpiry() {
         SessionManager m = new SessionManager();
@@ -351,7 +351,7 @@ public class ServerTests {
         check(s2 != s && !s2.getId().equals(s.getId()), "new session (new id) after 10:00");
         m.getOrCreate(null, t0 + 600_002);
         check(m.size() == 2, "expired session purged", "size = " + m.size());
-
+ 
         GameSession g = s2.getGame();
         g.handle("QUIT");
         s2.replaceGame(g);
@@ -359,7 +359,7 @@ public class ServerTests {
         s2.replaceGame(g); // second replacement of the same finished game: ignored
         check(g2 != g && s2.getGame() == g2, "finished game replaced only once");
     }
-
+ 
     /** The leaderboard lists every player, best first, and keeps the best score of each. */
     static void leaderboardOrder() {
         Leaderboard.record("offline-a", "pa", 120);
@@ -373,10 +373,25 @@ public class ServerTests {
         check(a > 0 && b > 0 && c > 0, "every player listed, even with 0 chips");
         check(b < a && a < c, "players sorted best first");
         check(rows.contains("<td>120</td>") && !rows.contains("<td>50</td>"), "best score of a player kept");
+ 
+        // a player renamed from "rA" to "rB": both names keep their own score
+        Leaderboard.record("offline-r", "rA", 150);
+        Leaderboard.rename("offline-r", "rA", "rB");
+        Leaderboard.record("offline-r", "rB", 90);
+        rows = Leaderboard.rowsHtml();
+        check(rows.contains(">rA</td><td>150<") && rows.contains(">rB</td><td>90<"),
+                "after a rename, the previous name keeps its score and the new one has its own");
+        // scores made without a name go to the first name chosen
+        int anonymousBefore = Leaderboard.rowsHtml().split("Anonymous", -1).length;
+        Leaderboard.record("offline-n", "", 130);
+        Leaderboard.rename("offline-n", "", "rC");
+        rows = Leaderboard.rowsHtml();
+        check(rows.contains(">rC</td><td>130<") && rows.split("Anonymous", -1).length == anonymousBefore,
+                "anonymous score given to the first name chosen");
     }
-
+ 
     // ------------------------------------------------------------------ HTTP tests
-
+ 
     /** Valid and malformed requests, with the status code expected for each. */
     static void httpStatusCodes() throws IOException {
         String p = "POST /play.html HTTP/1.1\r\n" + H;
@@ -431,20 +446,20 @@ public class ServerTests {
             String r = raw((String) c[1]);
             check(status(r) == (int) c[2], c[0] + " -> " + c[2], "got " + status(r));
         }
-
+ 
         String r = raw("GET / HTTP/1.1\r\n" + H + "\r\n");
         check("/play.html".equals(header(r, "Location")), "303 has Location: /play.html");
         r = raw("POST / HTTP/1.1\r\n" + H + "Content-Length: 0\r\n\r\n");
         check("GET".equals(header(r, "Allow")), "405 has Allow: GET");
         r = raw("GET /AS.png HTTP/1.1\r\n" + H + "\r\n");
         check("image/png".equals(header(r, "Content-Type")) && r.contains("\u0089PNG"), "card served as image/png");
-
+ 
         // the WebSocket key example of RFC 6455
         r = raw(ws + "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
         check(status(r) == 101 && "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=".equals(header(r, "Sec-WebSocket-Accept")),
                 "handshake: Sec-WebSocket-Accept of RFC 6455");
     }
-
+ 
     /** play.html in chunks of at most 128 bytes, Base64 logo, cookies, escaped name. */
     static void chunkedAndCookies() throws IOException {
         String r = raw("GET /play.html HTTP/1.1\r\n" + H + "\r\n");
@@ -456,24 +471,24 @@ public class ServerTests {
         check(d.text.startsWith("<!DOCTYPE html>") && d.text.trim().endsWith("</html>"), "page complete after decoding");
         check(d.text.contains("data:image/png;base64,iVBOR"), "logo embedded in Base64");
         check(d.text.contains("<noscript>"), "page warns when JavaScript is disabled");
-
+ 
         String setCookie = header(r, "Set-Cookie");
         check(setCookie != null && setCookie.contains("Max-Age=600") && setCookie.contains("HttpOnly")
                 && setCookie.contains("path=/"),
                 "Set-Cookie with path=/, Max-Age=600, HttpOnly", setCookie);
-
+ 
         String sid = cookie(r);
         String r2 = raw("GET /play.html HTTP/1.1\r\n" + H + "Cookie: a=1; SESSID=" + sid + "\r\n\r\n");
         check(header(r2, "Set-Cookie") == null, "known cookie reused (no new Set-Cookie)");
         String r3 = raw("GET /play.html HTTP/1.1\r\n" + H + "Cookie: SESSID=attacker-chosen-id\r\n\r\n");
         check(cookie(r3) != null && !cookie(r3).equals("attacker-chosen-id"), "unknown id replaced (no session fixation)");
-
+ 
         check(status(postName(sid, "Jérôme 🃏")) == 303, "name with accents and emoji accepted");
         check(page("/play.html", sid).contains("value=\"Jérôme 🃏\""), "name shown in the page after the 303");
     }
-
+ 
     // ------------------------------------------------------------------ protocol tests
-
+ 
     static void protocolCommands() throws Exception {
         String sid = newSession();
         try (Ws w = new Ws(sid)) {
@@ -490,7 +505,7 @@ public class ServerTests {
                 String got = w.req(e[0]);
                 check(got.equals(e[1]), "'" + e[0].replace("\r\n", "\\r\\n") + "' -> " + e[1], got);
             }
-
+ 
             // start a round that is not settled on the deal (naturals end it at once)
             String r = "";
             for (int i = 0; i < 20 && !r.contains("??"); i++) {
@@ -515,7 +530,7 @@ public class ServerTests {
             check(w.req("BANK").equals("BANKROLL 100"), "WebSocket without cookie gets a fresh game");
         }
     }
-
+ 
     /** Best total of a list of cards (Aces count 11, then 1 while the total exceeds 21). */
     static int total(List<String> cards) {
         int t = 0;
@@ -528,19 +543,19 @@ public class ServerTests {
         while (t > 21 && aces > 0) { t -= 10; aces--; }
         return t;
     }
-
+ 
     static List<String> cardsOf(String line) {
         String[] p = line.split(" ");
         List<String> cards = new ArrayList<>();
         for (int i = 1; i < p.length - 1; i++) { cards.add(p[i]); }
         return cards;
     }
-
+ 
     static String lineStarting(String[] lines, String prefix) {
         for (String l : lines) { if (l.startsWith(prefix)) { return l; } }
         return "";
     }
-
+ 
     /**
      * Plays complete games with random bets and decisions and recomputes every
      * total, payout, dealer draw, bankroll and GAME OVER condition independently.
@@ -575,7 +590,7 @@ public class ServerTests {
                         if (total(dc) != dt) { errors.add("dealer total: " + dl); }
                         for (String c : pc) { if (!seen.add(c)) { errors.add("card dealt twice: " + c); } }
                         for (String c : dc) { if (!seen.add(c)) { errors.add("card dealt twice: " + c); } }
-
+ 
                         boolean natP = pc.size() == 2 && pt == 21;
                         boolean natD = dc.size() == 2 && dt == 21;
                         String expected;
@@ -593,11 +608,11 @@ public class ServerTests {
                         }
                         String result = lineStarting(r, expected.split(" ")[0]);
                         if (!result.equals(expected)) { errors.add("expected " + expected + " in " + String.join(" | ", r)); }
-
+ 
                         if (expected.startsWith("WIN")) { bank += 2 * bet; }
                         else if (expected.startsWith("BLACKJACK")) { bank += bet + bet * 3 / 2; }
                         else if (expected.startsWith("PUSH")) { bank += bet; }
-
+ 
                         boolean gameOver = String.join("\n", r).contains("GAME OVER");
                         boolean shouldEnd = bank == 0 || 52 - seen.size() < 4;
                         if (gameOver != shouldEnd) { errors.add("GAME OVER " + gameOver + " with bank " + bank + ", " + (52 - seen.size()) + " cards left"); }
@@ -614,7 +629,7 @@ public class ServerTests {
         }
         check(errors.isEmpty(), games + " random games (" + rounds + " rounds) follow the rules", errors.toString());
     }
-
+ 
     /** Every player who settled a round appears on the leaderboard, losers included. */
     static void leaderboardContent() throws Exception {
         String tag = Integer.toHexString(RND.nextInt(0xFFFF));
@@ -635,8 +650,30 @@ public class ServerTests {
         for (String n : names) { if (lb.contains(">" + n + "<")) { found++; } }
         check(found == names.size(), "all " + names.size() + " players who played are on the leaderboard", found + " found");
         check(!lb.contains(">T" + tag + "-0<"), "player who never bet is not on the leaderboard");
+ 
+        // same player, two names: both stay, each with the score made under it
+        String sid = newSession();
+        String first = "R" + tag + "-first";
+        String second = "R" + tag + "-second";
+        postName(sid, first);
+        long afterFirst = playOneRound(sid, "BET 10");
+        postName(sid, second);
+        long afterSecond = playOneRound(sid, "BET 5");
+        lb = page("/leaderboard.html", null);
+        check(lb.contains(">" + first + "</td><td>" + afterFirst + "<"), "first name keeps its score after a rename", first + " " + afterFirst);
+        check(lb.contains(">" + second + "</td><td>" + afterSecond + "<"), "second name has its own score", second + " " + afterSecond);
     }
-
+ 
+    /** Plays one round (BET then STAND) and returns the bankroll after it. */
+    static long playOneRound(String sid, String bet) throws Exception {
+        try (Ws w = new Ws(sid)) {
+            String r = w.req(bet);
+            while (r.contains("??")) { r = w.req("STAND"); }
+            String bank = w.req("BANK");
+            return Long.parseLong(bank.substring("BANKROLL ".length()));
+        }
+    }
+ 
     /** Two WebSockets on the same session: the second cannot play a finished game. */
     static void twoTabs() throws Exception {
         String sid = newSession();
@@ -654,9 +691,9 @@ public class ServerTests {
             check(c.req("BANK").equals("BANKROLL 100"), "reconnection after GAME OVER starts a new game");
         }
     }
-
+ 
     // ------------------------------------------------------------------ security tests
-
+ 
     static void injections() throws Exception {
         String sid = newSession();
         String xss = "\"><svg onload=x()>";
@@ -669,26 +706,26 @@ public class ServerTests {
         String lb = page("/leaderboard.html", null);
         check(!play.contains(xss) && play.contains("&quot;&gt;&lt;svg"), "HTML in the name escaped in play.html");
         check(!lb.contains(xss) && lb.contains("&quot;&gt;&lt;svg"), "HTML in the name escaped in the leaderboard");
-
+ 
         String r = postName(sid, "a\r\nSet-Cookie: x=1");
         check(status(r) == 400 && !r.contains("x=1"), "CR/LF in the name refused (no header injection)");
         check(status(postName(sid, "a\u0000b")) == 400, "NUL character refused");
-
+ 
         for (String path : new String[] {"/..%2fBlackjackServer.java", "/%2e%2e/play.html", "/cards/../play.html",
                 "/AS.png%00.html", "/..\\play.html", "//etc/passwd", "/../BlackjackServer.java"}) {
             check(status(raw("GET " + path + " HTTP/1.1\r\n" + H + "\r\n")) == 404, "path traversal " + path + " -> 404");
         }
-
+ 
         try (Ws same = new Ws(newSession(), "http://" + HOST + ":" + PORT)) {
             check(status(same.handshake) == 101, "WebSocket from the same Origin accepted");
         }
-
+ 
         long t = System.currentTimeMillis();
         r = raw(("GET / HTTP/1.1\r\n" + H + ("X-a: " + "a".repeat(8000) + "\r\n").repeat(255) + "\r\n")
                 .getBytes(StandardCharsets.ISO_8859_1), 30000);
         check(status(r) == 303 && System.currentTimeMillis() - t < 5000, "2 MB of headers handled quickly");
     }
-
+ 
     /**
      * Frames announcing huge payloads: the provided WebSocket class allocates the
      * announced size, so the connection fails, but the server must keep working.
@@ -711,7 +748,7 @@ public class ServerTests {
             check(w.req("BANK").equals("BANKROLL 100"), "games still work after the attacks");
         }
     }
-
+ 
     /** 400 concurrent requests are all answered correctly. */
     static void concurrentRequests() throws Exception {
         String[] paths = {"/", "/play.html", "/AS.png", "/leaderboard.html", "/nope"};
@@ -731,22 +768,22 @@ public class ServerTests {
         ex.shutdown();
         check(good == 400, "400 concurrent requests answered correctly (" + (System.currentTimeMillis() - t) + " ms)", good + "/400");
     }
-
+ 
     // ------------------------------------------------------------------ slow tests
-
+ 
     static void slowTests() throws Exception {
         // silent client: disconnected after 15 s
         long t = System.currentTimeMillis();
         String r = raw(new byte[0], 30000);
         long dt = System.currentTimeMillis() - t;
         check(r.isEmpty() && dt > 13000 && dt < 20000, "silent client disconnected after ~15 s", dt + " ms");
-
+ 
         // POST whose body never fully arrives
         t = System.currentTimeMillis();
         r = raw(("POST /play.html HTTP/1.1\r\n" + H + "Content-Length: 50\r\n\r\nname=Toto").getBytes(StandardCharsets.ISO_8859_1), 30000);
         dt = System.currentTimeMillis() - t;
         check(r.isEmpty() && dt < 20000, "incomplete body: no answer, closed after ~15 s", dt + " ms");
-
+ 
         // slowloris: one byte every 5 s, dropped by the deadline of the request
         t = System.currentTimeMillis();
         boolean dropped = false;
@@ -767,7 +804,7 @@ public class ServerTests {
         }
         dt = System.currentTimeMillis() - t;
         check(dropped && dt < 75000, "slowloris client dropped by the request deadline", dt + " ms");
-
+ 
         // idle WebSocket closed after 60 s, round resumed on reconnection
         String sid = newSession();
         try (Ws w = new Ws(sid)) {
@@ -780,7 +817,7 @@ public class ServerTests {
                 check(w2.req("STATUS").equals(bet), "round resumed after the idle timeout");
             }
         }
-
+ 
         // session flood: the throughput must not drop as sessions accumulate
         double first = 0;
         double last = 0;
