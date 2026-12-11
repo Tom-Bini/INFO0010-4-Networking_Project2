@@ -349,13 +349,15 @@ public class ConnexionHandler implements Runnable {
                 long settledBefore = game.getSettledRounds();
                 String answer = game.handle(msg);
  
-                if (answer != null) {
-                    ws.send(answer);
-                }
- 
+                // the leaderboard is updated before the answer is sent, so that it already
+                // contains the result when the player receives it
                 if (game.getSettledRounds() > settledBefore) {
                     // this request settled a round: its bankroll is a score of the current name
                     Leaderboard.record(session.getId(), session.getName(), game.getBankroll());
+                }
+ 
+                if (answer != null) {
+                    ws.send(answer);
                 }
             }
  
@@ -370,4 +372,3 @@ public class ConnexionHandler implements Runnable {
         }
     }
 }
- 
